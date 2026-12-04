@@ -12,7 +12,7 @@ class AssistApp extends Application.AppBase {
         AppBase.initialize();
     }
 
-    // Foreground only - the glance never runs it
+    // Also in the glance: `_conversation` is null there
     (:typecheck([disableGlanceCheck]))
     function onStop(state as Dictionary?) as Void {
         if (_conversation != null) {
@@ -47,12 +47,15 @@ class AssistApp extends Application.AppBase {
     }
 
     //! Garmin Connect sent new settings: a new house address
-    // Foreground only - the glance never runs it
+    // The system calls it in the glance too - there only the glance's code is loaded, so everything
+    // here waits for the app's own view (`_conversation`); the complication is published at the next
+    // start anyway
     (:typecheck([disableGlanceCheck]))
     function onSettingsChanged() as Void {
-        publishComplication();
-        if (_conversation != null) {
-            _conversation.onSettingsChanged();
+        var conversation = _conversation;
+        if (conversation != null) {
+            publishComplication();
+            conversation.onSettingsChanged();
         }
     }
 

@@ -121,6 +121,33 @@ class FakeRecorder extends Recorder {
 }
 
 (:test)
+//! Closing on idle without closing the test run
+class FakeIdleClose extends IdleClose {
+
+    var exited as Boolean = false;
+
+    function initialize(onWarning as Method() as Void) {
+        IdleClose.initialize(onWarning);
+    }
+
+    function exit() as Void {
+        exited = true;
+    }
+}
+
+//! Stands for the view putting up "Exit?"
+class ExitAsker {
+
+    var asked as Number = 0;
+
+    function initialize() {
+    }
+
+    function ask() as Void {
+        asked++;
+    }
+}
+
 class FakePlayer extends Player {
 
     //! Bytes handed to the player (started with, then added)
@@ -195,7 +222,7 @@ module ConversationTests {
     // What the dev build keeps in the simulator (pairing with the house, settings): saved before
     // a test and put back after it, so a test run does not unpair the app
     const STORAGE_KEYS = ["key", "pairedUrl", "pairId", "pairCode", "pairUrl"];
-    const PROPERTY_KEYS = ["houseUrl", "replyMode", "afterReply", "listenOnOpen"];
+    const PROPERTY_KEYS = ["houseUrl", "replyMode", "afterReply", "listenOnOpen", "idleExitS"];
     var saved as Array = [];
 
     function setUp(paired as Boolean) as Array {
@@ -739,22 +766,66 @@ function startDismissesThePopupAndListens(logger as Test.Logger) as Boolean {
 }
 
 (:test)
-function startKeepsTheAppOpenDuringTheCountdown(logger as Test.Logger) as Boolean {
+function exitQuestionYesClosesNoStays(logger as Test.Logger) as Boolean {
     var t = ConversationTests.setUp(true);
     Application.Properties.setValue("listenOnOpen", false);
     var c = t[0] as Conversation;
+    var idle = new FakeIdleClose(c.method(:onIdleWarning));
+    c.idle = idle;
+    var asker = new ExitAsker();
+    c.onAskExit = asker.method(:ask);
     c.startOnce();
-    c.idle.onWarning();
-    Test.assertEqual(c.idle.countdown, 10);
-    c.idle.onCountdown();
-    Test.assertEqual(c.idle.countdown, 9);
-    // START only stops the countdown - it does not start listening
-    c.onSelect();
+    // The countdown asks the watch's own question
+    idle.onWarning();
+    Test.assertEqual(asker.asked, 1);
+    Test.assert(c.askingExit());
+    Test.assertEqual(c.idle.countdown, IDLE_COUNTDOWN_MS / 1000);
+    // No: the app stays, the idle time starts again
+    c.answerExit(false);
+    Test.assert(!c.askingExit());
     Test.assertEqual(c.idle.countdown, 0);
-    Test.assertEqual(c.state, STATE_IDLE);
-    // BACK during the countdown closes the app (the default action)
-    c.idle.onWarning();
-    Test.assert(!c.onBack());
+    Test.assert(!idle.exited);
+    // The question gone without an answer (the view shows again): as no
+    idle.onWarning();
+    c.onExitQuestionGone();
+    Test.assert(!c.askingExit());
+    Test.assert(!idle.exited);
+    // Yes: the app closes now
+    idle.onWarning();
+    c.answerExit(true);
+    Test.assert(idle.exited);
+    // No answer: the countdown closes it at 0
+    var idle2 = new FakeIdleClose(c.method(:onIdleWarning));
+    c.idle = idle2;
+    idle2.arm(30000);
+    idle2.onWarning();
+    for (var i = 0; i < IDLE_COUNTDOWN_MS / 1000; i++) {
+        idle2.onCountdown();
+    }
+    Test.assert(idle2.exited);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function exitQuestionSaysTheCountdownsSeconds(logger as Test.Logger) as Boolean {
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var text = c.exitQuestion();
+    Test.assert(text.find((IDLE_COUNTDOWN_MS / 1000).toString() + " s") != null);
+    Test.assert(text.find("\n") != null);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aStoredFifteenSecondsIdleCountsAsThirty(logger as Test.Logger) as Boolean {
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    Application.Properties.setValue("idleExitS", 15);
+    Test.assertEqual(Settings.idleExitMs(), 30000);
+    c.startOnce();
+    Test.assertEqual(Application.Properties.getValue("idleExitS"), 30);
     ConversationTests.tearDown(c);
     return true;
 }
@@ -976,10 +1047,6 @@ function scrollingRestartsTheIdleTime(logger as Test.Logger) as Boolean {
     c.idle.armedAt = 0;
     Test.assert(!c.onScrollInput());
     Test.assert(c.idle.armedAt > 0);
-    // During the countdown a scroll only keeps the app open
-    c.idle.onWarning();
-    Test.assert(c.onScrollInput());
-    Test.assertEqual(c.idle.countdown, 0);
     ConversationTests.tearDown(c);
     return true;
 }

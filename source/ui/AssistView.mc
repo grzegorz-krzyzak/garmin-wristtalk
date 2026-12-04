@@ -17,9 +17,11 @@ enum NoticeIcon {
 //! Draws what the conversation holds; knows nothing about the network
 class AssistView extends WatchUi.View {
 
-    // The START button sits at about 2 o'clock on the fenix bezel (degrees: 0 = 3 o'clock,
-    // counter-clockwise)
-    const START_ANGLE = 30;
+    // The START hint's arc (degrees: 0 = 3 o'clock, counter-clockwise; px from the screen's edge)
+    const HINT_FROM = 18;
+    const HINT_TO = 42;
+    const HINT_INSET = 5;
+    const HINT_WIDTH = 6;
     const ICON_Y = 0.032;      // the reply-mode icon (centre), of the screen height - above the
                                // status line and the watch's own microphone (at 0.045 it touched
                                // it, at 0.028 it touched the screen's edge)
@@ -33,17 +35,26 @@ class AssistView extends WatchUi.View {
         View.initialize();
         _c = conversation;
         _scroller = scroller;
+        _c.onAskExit = method(:askExit);
+    }
+
+    //! Before closing on idle: the watch's own yes / no question, not a screen of ours - its marks,
+    //! buttons and touch are the watch's, on every model
+    function askExit() as Void {
+        WatchUi.pushView(new WatchUi.Confirmation(_c.exitQuestion()), new ExitDelegate(_c), WatchUi.SLIDE_IMMEDIATE);
     }
 
     function onShow() as Void {
         _c.startOnce();
         _c.onUncovered();
         _c.onForeground();
+        _c.onExitQuestionGone();
     }
 
-    //! Hidden: by our menu (it marked itself), or by the system - the watch face, the app switcher
+    //! Hidden: by our menu (it marked itself), by the "Exit?" question, or by the system - the watch
+    //! face, the app switcher
     function onHide() as Void {
-        if (!_c.menuOpen()) {
+        if (!_c.menuOpen() && !_c.askingExit()) {
             _c.onBackground();
         }
     }
@@ -52,11 +63,6 @@ class AssistView extends WatchUi.View {
         Capabilities.smoothEdges(dc);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
         dc.clear();
-        if (_c.idle.countdown > 0) {
-            // A screen of its own, as the watch's own countdowns - not a box over the conversation
-            drawCountdown(dc, _c.idle.countdown, _c.idle.countdownFrom);
-            return;
-        }
         if (_c.state == STATE_PAIRING) {
             drawPairing(dc);
         } else {
@@ -95,9 +101,8 @@ class AssistView extends WatchUi.View {
         }
     }
 
-    //! The thin line under the header (the status or a title). Every screen with a header has it;
-    //! only the countdown, which covers the whole screen like the watch's own questions, has
-    //! neither. Returns where it is.
+    //! The thin line under the header (the status or a title). Every screen with a header has it.
+    //! Returns where it is.
     private function drawHeaderLine(dc as Dc) as Number {
         var lineY = (STATUS_Y * dc.getHeight() + dc.getFontHeight(Graphics.FONT_XTINY) + 4).toNumber();
         var half = Bubbles.chordHalf(dc, lineY) * 0.7;
@@ -180,7 +185,7 @@ class AssistView extends WatchUi.View {
         var empty = s == STATE_IDLE && c.isEmpty();
         var blinkedOff = c.waitingForStart() && c.pulsing && !c.pulseOn;
         if (hint && !blinkedOff) {
-            drawStartHint(dc, Graphics.COLOR_LT_GRAY, 5);
+            drawStartHint(dc);
         }
         if (empty && c.popup.length() == 0) {
             drawLines(dc, Settings.text(Rez.Strings.PressStartToSpeak), Graphics.FONT_XTINY, h * 0.42,
@@ -319,52 +324,6 @@ class AssistView extends WatchUi.View {
         }
     }
 
-    //! "Stay?" over the seconds left, a ring along the bezel running out with them; a tick by
-    //! START (yes, stay) and a cross by BACK (no, close now), as the watch's own yes / no questions -
-    //! under "Closing in" a tick read as "yes, close"
-    private function drawCountdown(dc as Dc, seconds as Number, from as Number) as Void {
-        var w = dc.getWidth();
-        var h = dc.getHeight();
-        var cx = w / 2;
-        var r = w / 2;
-        // The ring: from 12 o'clock clockwise, what is left of the time
-        var left = from > 0 ? seconds.toFloat() / from : 1.0;
-        dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.setPenWidth(4);
-        dc.drawCircle(r, r, r - 4);
-        if (left > 0) {
-            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-            dc.setPenWidth(6);
-            var end = 90 - (360 * left).toNumber();
-            dc.drawArc(r, r, r - 4, Graphics.ARC_CLOCKWISE, 90, end == 90 ? 89 : end);
-        }
-        dc.setPenWidth(1);
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        // The question close over the seconds - one block, not spread over the screen
-        dc.drawText(cx, h * 0.28, Graphics.FONT_SMALL, Settings.text(Rez.Strings.CountdownQuestion), Graphics.TEXT_JUSTIFY_CENTER);
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.55, Graphics.FONT_NUMBER_HOT, seconds.toString(),
-            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-        // START at 2 o'clock, BACK at 4 o'clock on the bezel
-        var tick = bezelPoint(r, START_ANGLE, r - 32);
-        var cross = bezelPoint(r, -START_ANGLE, r - 32);
-        // Green and red, as the system's own YES / NO (the "Pair again" question)
-        dc.setPenWidth(4);
-        dc.setColor(Graphics.COLOR_GREEN, Graphics.COLOR_TRANSPARENT);
-        dc.drawLine(tick[0] - 11, tick[1], tick[0] - 3, tick[1] + 8);
-        dc.drawLine(tick[0] - 3, tick[1] + 8, tick[0] + 11, tick[1] - 8);
-        dc.setColor(Graphics.COLOR_RED, Graphics.COLOR_TRANSPARENT);
-        dc.drawLine(cross[0] - 9, cross[1] - 9, cross[0] + 9, cross[1] + 9);
-        dc.drawLine(cross[0] - 9, cross[1] + 9, cross[0] + 9, cross[1] - 9);
-        dc.setPenWidth(1);
-    }
-
-    //! A point at `angle` degrees (0 = 3 o'clock, counter-clockwise) and `radius` from the centre
-    private function bezelPoint(r as Number, angle as Number, radius as Number) as Array<Float> {
-        var a = Math.toRadians(angle);
-        return [r + radius * Math.cos(a), r - radius * Math.sin(a)] as Array<Float>;
-    }
-
     //! A small grey speaker; with a slash for "text only", with a sound wave otherwise
     //! `scale` 1 in the status line, the mark's size on a popup
     private function drawSpeaker(dc as Dc, x as Numeric, y as Numeric, muted as Boolean, scale as Numeric,
@@ -382,12 +341,35 @@ class AssistView extends WatchUi.View {
         dc.setPenWidth(1);
     }
 
-    //! Garmin-style hint: an arc on the bezel next to the START button
-    private function drawStartHint(dc as Dc, color as Number, width as Number) as Void {
+    //! The hint by the START button: the watch's own arc - its length, place and width from the
+    //! device's hint (`system_icon_dark__hint_action_menu`, the fēnix 8 Solar 51 mm: 18..42 degrees,
+    //! ~6 px, at the edge) - in our grey, as the rest of the screen's lines and marks
+    private function drawStartHint(dc as Dc) as Void {
+        drawHintArc(dc, Graphics.COLOR_LT_GRAY, HINT_FROM, HINT_TO);
+    }
+
+    //! An arc of the watch's hint shape along the edge, `from`..`to` degrees counter-clockwise
+    private function drawHintArc(dc as Dc, color as Number, from as Number, to as Number) as Void {
         var r = dc.getWidth() / 2;
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.setPenWidth(width);
-        dc.drawArc(r, r, r - 3, Graphics.ARC_COUNTER_CLOCKWISE, START_ANGLE - 9, START_ANGLE + 9);
+        dc.setPenWidth(HINT_WIDTH);
+        dc.drawArc(r, r, r - HINT_INSET, Graphics.ARC_COUNTER_CLOCKWISE, from, to);
         dc.setPenWidth(1);
+    }
+}
+
+//! The answer to "Exit?" - yes closes the app, no keeps it
+class ExitDelegate extends WatchUi.ConfirmationDelegate {
+
+    private var _c as Conversation;
+
+    function initialize(conversation as Conversation) {
+        ConfirmationDelegate.initialize();
+        _c = conversation;
+    }
+
+    function onResponse(response as WatchUi.Confirm) as Boolean {
+        _c.answerExit(response == WatchUi.CONFIRM_YES);
+        return true;
     }
 }

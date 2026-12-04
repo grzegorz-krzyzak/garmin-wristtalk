@@ -16,7 +16,6 @@
     <string id="VibrationMinimal">Minimal (reply, error)</string>
     <string id="VibrationOff">Off</string>
     <string id="IdleExitTitle">Close when idle</string>
-    <string id="Idle15">15 s</string>
     <string id="Idle30">30 s</string>
     <string id="Idle60">1 min</string>
     <string id="Idle120">2 min</string>
@@ -29,7 +28,8 @@
     <string id="StatusReplying">Replying</string>
     <string id="StatusError">Error</string>
     <string id="ModeTextOnly">Text only</string>
-    <string id="CountdownQuestion">Stay?</string>
+    <string id="ExitQuestion">Exit?</string>
+    <string id="ExitNote">(auto-close in $1$ s)</string>
     <string id="ModeVoiceText">Voice and text</string>
     <string id="ErrMicStart">Cannot turn the microphone on.</string>
     <string id="ErrMicStopped">The microphone stopped.</string>

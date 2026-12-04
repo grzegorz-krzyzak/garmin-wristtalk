@@ -19,11 +19,15 @@ module Bubbles {
     const BUBBLE_TEXT = 0.6;   // widest text line, of the screen width
     const SIDE_LEFT = 0.13;    // the reply's left edge; the command's right edge mirrors it
     const SIDE_RIGHT = 0.87;
+    // A command's right edge: a little in from the mirror of SIDE_LEFT, so that the bubble's top
+    // corner clears the START hint's arc (the watch's own, 18..42 degrees) when it scrolls under it
+    const COMMAND_RIGHT = 0.86;
     const PAD = 6;
     const RADIUS = 8;
     const GAP = 8;
     const DOTS_WIDTH = 56;
     const DOTS_HEIGHT = 24;
+    const REPLY_LINES = 2;     // lines of the reply shown under a command taller than the screen
 
     // Wrapped lines by font and text: wrapping every bubble on every frame was too slow to follow a
     // finger dragging the conversation on the fēnix 8
@@ -61,6 +65,38 @@ module Bubbles {
         return [ITEM_DIVIDER, [text], false, 0, Graphics.COLOR_DK_GRAY];
     }
 
+    //! Where the view starts, in pixels from the conversation's top: the latest command at the top of
+    //! the area - unless what follows it (the reply, its "typing" dots or the grey note; `nextTop` -1:
+    //! nothing yet) would then start below the screen. Then the view moves down so that `nextShown`
+    //! pixels of it show, the command's end above it; the command's start is up, a scroll away (To do
+    //! 21: a command taller than the screen hid its reply)
+    function startAt(anchorTop as Number, nextTop as Number, nextShown as Number, area as Number) as Number {
+        if (nextTop < 0) {
+            return anchorTop;
+        }
+        var needed = nextTop + nextShown - area;
+        return needed > anchorTop ? needed : anchorTop;
+    }
+
+    //! How much of the item after the command must show (see `shownHeight`)
+    function shownOf(dc as Dc, item as Array, font as FontDefinition) as Number {
+        var lines = item[0] == ITEM_DOTS ? 0 : (item[1] as Array).size();
+        return shownHeight(item[0] as Number, lines, dc.getFontHeight(font));
+    }
+
+    //! The dots whole; a reply of up to REPLY_LINES lines whole, with the bubble's bottom padding and
+    //! corners; a longer one its first REPLY_LINES lines under the top padding, the rest below the edge
+    function shownHeight(kind as Number, lines as Number, lineHeight as Number) as Number {
+        if (kind == ITEM_DOTS) {
+            return DOTS_HEIGHT;
+        }
+        var pad = kind == ITEM_TEXT ? PAD : 0;
+        if (lines <= REPLY_LINES) {
+            return lines * lineHeight + 2 * pad;
+        }
+        return REPLY_LINES * lineHeight + pad;
+    }
+
     function itemHeight(dc as Dc, item as Array, font as FontDefinition) as Number {
         if (item[0] == ITEM_DOTS) {
             return DOTS_HEIGHT;
@@ -71,7 +107,8 @@ module Bubbles {
 
     //! Top-aligned while it fits (nothing jumps). When it does not fit, the latest command (item
     //! `anchor`) stands right under the line below the status and its reply below it - the reply
-    //! arriving does not push the command out of sight. `scroll` is in lines
+    //! arriving does not push the command out of sight; a command taller than the screen moves up until
+    //! the first lines of its reply (or the dots) show (`startAt`). `scroll` is in lines
     //! from there: positive = back to earlier messages (UP), negative = further down a long reply
     //! (DOWN), in pixels. Returns the scroll clamped to what the conversation allows.
     function drawConversation(dc as Dc, items as Array<Array>, font as FontDefinition, top as Numeric,
@@ -87,7 +124,12 @@ module Bubbles {
         // last bubble lost its bottom row when scrolled to the end
         var area = bottom.toNumber() - top.toNumber();
         var overflow = total > area ? (total - area).toNumber() : 0;
-        var base = anchor >= 0 && anchor < tops.size() ? tops[anchor] : overflow;
+        var base = overflow;
+        if (anchor >= 0 && anchor < tops.size()) {
+            var next = anchor + 1 < items.size() ? anchor + 1 : -1;
+            base = startAt(tops[anchor], next >= 0 ? tops[next] : -1,
+                next >= 0 ? shownOf(dc, items[next], font) : 0, area);
+        }
         if (base > overflow) {
             base = overflow;
         }
@@ -160,7 +202,7 @@ module Bubbles {
         var bw = textWidth + 2 * PAD;
         var bh = lines.size() * lineHeight + 2 * PAD;
         var w = dc.getWidth();
-        var left = right ? w * SIDE_RIGHT - bw : w * SIDE_LEFT;
+        var left = right ? w * COMMAND_RIGHT - bw : w * SIDE_LEFT;
         dc.setColor(fill, Graphics.COLOR_TRANSPARENT);
         dc.fillRoundedRectangle(left, top, bw, bh, RADIUS);
         dc.setColor(textColor, Graphics.COLOR_TRANSPARENT);
@@ -174,7 +216,7 @@ module Bubbles {
     function drawDotsBubble(dc as Dc, top as Numeric, right as Boolean, fill as Number, tick as Number,
             pulse as Boolean) as Void {
         var w = dc.getWidth();
-        var left = right ? w * SIDE_RIGHT - DOTS_WIDTH : w * SIDE_LEFT;
+        var left = right ? w * COMMAND_RIGHT - DOTS_WIDTH : w * SIDE_LEFT;
         dc.setColor(fill, Graphics.COLOR_TRANSPARENT);
         dc.fillRoundedRectangle(left, top, DOTS_WIDTH, DOTS_HEIGHT, RADIUS);
         // Typing: one dot lit after another. Pulse: all three light and dim together, 800 ms

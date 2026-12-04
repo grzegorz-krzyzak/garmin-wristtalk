@@ -33,7 +33,6 @@
     </setting>
     <setting propertyKey="@Properties.idleExitS" title="@Strings.IdleExitTitle" helpUrl="https://grzegorz-krzyzak.github.io/wristtalk/help/">
         <settingConfig type="list">
-            <listEntry value="15">@Strings.Idle15</listEntry>
             <listEntry value="30">@Strings.Idle30</listEntry>
             <listEntry value="60">@Strings.Idle60</listEntry>
             <listEntry value="120">@Strings.Idle120</listEntry>

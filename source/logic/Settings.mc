@@ -10,7 +10,7 @@ module Settings {
 
     //! The same as the version in manifest.xml (tools/build.sh release checks it): shown in the menu and
     //! sent to Home Assistant, whose watch card shows it
-    const APP_VERSION = "1.7.0";
+    const APP_VERSION = "1.7.1";
 
     function number(key as String, fallback as Number) as Number {
         var value = Application.Properties.getValue(key);
@@ -58,9 +58,25 @@ module Settings {
         return level == 0 ? 30 : (level == 2 ? 95 : 60);
     }
 
+    // The shortest idle time of the setting: with less, "Exit?" would be up longer than the quiet before
+    // it - a shorter stored value counts as this, and dropShortIdle writes it over
+    const IDLE_MIN_S = 30;
+
     function idleExitMs() as Number {
         var dev = devIdleExitMs();
-        return dev > 0 ? dev : number("idleExitS", 30) * 1000;
+        if (dev > 0) {
+            return dev;
+        }
+        var s = number("idleExitS", IDLE_MIN_S);
+        return (s < IDLE_MIN_S ? IDLE_MIN_S : s) * 1000;
+    }
+
+    //! A stored idle time shorter than the setting offers becomes the shortest one, so that the phone
+    //! shows what the watch does
+    function dropShortIdle() as Void {
+        if (number("idleExitS", IDLE_MIN_S) < IDLE_MIN_S) {
+            Application.Properties.setValue("idleExitS", IDLE_MIN_S);
+        }
     }
 
     const COMPLICATION_TEXT_MAX = 12;

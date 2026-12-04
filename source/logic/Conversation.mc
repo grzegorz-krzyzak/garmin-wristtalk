@@ -94,6 +94,9 @@ class Conversation {
     var shown as ShownState = new ShownState();
     //! Idle with nothing in the conversation: the START arc pulses (ticks every PULSE_MS)
     var pulsing as Boolean = false;
+    //! The view's way to put up the "Exit?" question (the watch's own yes / no)
+    var onAskExit as Method() as Void or Null = null;
+    private var _askingExit as Boolean = false;
     //! While pulsing: the START arc on (true) or off. Switched by the clock every PULSE_MS, not by
     //! counting ticks - the fast ticks (a popup, the screen catching up) may come in between
     var pulseOn as Boolean = true;
@@ -174,6 +177,7 @@ class Conversation {
             return;
         }
         _started = true;
+        Settings.dropShortIdle();
         if (Settings.key() == null) {
             // A paired watch once opened on pairing with its key still stored: the key
             // is read once more after a moment; nothing shows meanwhile
@@ -342,10 +346,6 @@ class Conversation {
 
     //! START: send the command, interrupt the reply and speak, or the next command
     function onSelect() as Void {
-        if (idle.countdown > 0) {
-            keepOpen();
-            return;
-        }
         if (cancelShowing()) {
             // The cancel's answer first (up to CANCEL_CONFIRM_MS, then shown for VOICE_POPUP_MS): a new
             // command would drop it or hide it, and a command too late to stop would run unsaid
@@ -367,9 +367,6 @@ class Conversation {
 
     //! BACK cancels the current step; on the idle screen it closes the app (returns false)
     function onBack() as Boolean {
-        if (idle.countdown > 0) {
-            return false;  // "BACK: close now" - the default closes the app
-        }
         if (popup.length() > 0) {
             dismissPopup();
             return true;
@@ -403,13 +400,9 @@ class Conversation {
         return false;
     }
 
-    //! UP / DOWN or a drag: during the countdown it only keeps the app open (true); otherwise the
-    //! view scrolls the conversation, and reading counts as use - the idle time starts again
+    //! UP / DOWN or a drag: the view scrolls the conversation, and reading counts as use - the idle
+    //! time starts again
     function onScrollInput() as Boolean {
-        if (idle.countdown > 0) {
-            keepOpen();
-            return true;
-        }
         if (state == STATE_IDLE || state == STATE_ERROR) {
             idle.arm(Settings.idleExitMs());
         }
@@ -1102,16 +1095,47 @@ class Conversation {
         updatePulse();
     }
 
-    //! The countdown before closing on idle starts: it covers a popup
+    //! The countdown before closing on idle starts: it covers a popup, and the view puts up the
+    //! watch's own question (`onAskExit`) - its yes / no come back to answerExit
     function onIdleWarning() as Void {
         popup = "";
         buzz(BUZZ_WARNING);
+        _askingExit = true;
+        var ask = onAskExit;
+        if (ask != null) {
+            ask.invoke();
+        }
     }
 
-    //! A button during the countdown only stops it; the next press does what it does
-    private function keepOpen() as Void {
-        armIdle();
-        WatchUi.requestUpdate();
+    //! The question's text: "Exit?" and, under it, when the app closes by itself - the seconds from
+    //! IDLE_COUNTDOWN_MS, the one place they are set
+    function exitQuestion() as String {
+        return Settings.text(Rez.Strings.ExitQuestion) + "\n"
+            + Lang.format(Settings.text(Rez.Strings.ExitNote), [IDLE_COUNTDOWN_MS / 1000]);
+    }
+
+    //! The question answered: yes - the app closes now; no - it stays, the idle time starts again
+    function answerExit(yes as Boolean) as Void {
+        if (!_askingExit) {
+            return;
+        }
+        _askingExit = false;
+        if (yes) {
+            idle.exit();
+        } else {
+            armIdle();
+            WatchUi.requestUpdate();
+        }
+    }
+
+    //! The question is on top of the app (its view is hidden by it, not by the system)
+    function askingExit() as Boolean {
+        return _askingExit;
+    }
+
+    //! The app's view shows again: a question still unanswered went away without yes or no - as no
+    function onExitQuestionGone() as Void {
+        answerExit(false);
     }
 
     //! Vibration cues by the "vibration" setting: 0 full, 1 minimal (reply, error, the countdown -
