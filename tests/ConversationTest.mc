@@ -16,6 +16,9 @@ class FakeClient extends HaClient {
     var pending as Array<Method(result as Result) as Void> = [] as Array<Method(result as Result) as Void>;
     var lastChunk as Array = [];
     var finals as Number = 0;  // chunks sent marked "final" (the user wants the command run)
+    //! The empty starts at START, apart from the chunks: [session, textOnly] and their callbacks
+    var starts as Array<Array> = [] as Array<Array>;
+    var startAnswers as Array<Method(result as Result) as Void> = [] as Array<Method(result as Result) as Void>;
 
     function initialize() {
         HaClient.initialize("test");
@@ -49,6 +52,11 @@ class FakeClient extends HaClient {
             finals++;
         }
         pending.add(done);
+    }
+
+    function startCommand(session as String, textOnly as Boolean, done as Method(result as Result) as Void) as Void {
+        starts.add([session, textOnly]);
+        startAnswers.add(done);
     }
 
     function cancel(session as String, done as Method(result as Result) as Void) as Void {
@@ -99,7 +107,13 @@ class FakeRecorder extends Recorder {
         Recorder.initialize();
     }
 
+    //! true: the microphone does not start
+    var fails as Boolean = false;
+
     function start(onData as Method(data as ByteArray) as Void, onDone as Method(ok as Boolean) as Void) as Boolean {
+        if (fails) {
+            return false;
+        }
         started = true;
         _onData = onData;
         _onDone = onDone;
@@ -1700,6 +1714,97 @@ function aNewAddressWhileACodeShowsStartsANewPairing(logger as Test.Logger) as B
     Test.assertEqual(client.last(), "pair");
     Test.assertEqual(c.pairing.code, "");
     Test.assert(Settings.pairingInProgress() == null);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+//! What HaClient.startCommand sends, without the phone
+(:test)
+class ChunkSpy extends HaClient {
+
+    var sent as Array = [];
+
+    function initialize() {
+        HaClient.initialize("test");
+    }
+
+    function sendChunk(session as String, offset as Number, audio as ByteArray, textOnly as Boolean,
+            final as Boolean, done as Method(result as Result) as Void) as Void {
+        sent = [session, offset, audio.size(), textOnly, final];
+    }
+}
+
+(:test)
+function theStartIsAnEmptyChunkAtOffsetZero(logger as Test.Logger) as Boolean {
+    var spy = new ChunkSpy();
+    spy.startCommand("s1", true, new ResultBox().method(:done));
+    Test.assertEqual(spy.sent.toString(), ["s1", 0, 0, true, false].toString());
+    return true;
+}
+
+(:test)
+function startTellsHomeAssistantBeforeTheFirstAudio(logger as Test.Logger) as Boolean {
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    Test.assertEqual(c.state, STATE_LISTENING);
+    Test.assertEqual(client.starts.size(), 1);
+    Test.assertEqual(client.starts[0][1], false);
+    Test.assertEqual(client.calls.indexOf("chunk"), -1);
+    // The first audio goes at once at offset 0, not waiting for the start's answer
+    c.onAudioData([1, 2]b);
+    Test.assertEqual(client.last(), "chunk");
+    Test.assertEqual(client.lastChunk.toString(), [0, 2, false, false].toString());
+    // The next command starts with its own session
+    client.answer(RESULT_OK, 200, { "state" => "heard", "heard" => "x" });
+    client.answer(RESULT_OK, 200, { "reply" => "y", "audio" => false });
+    c.onSelect();
+    Test.assertEqual(client.starts.size(), 2);
+    Test.assert(!(client.starts[1][0] as String).equals(client.starts[0][0] as String));
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theStartCarriesTextOnly(logger as Test.Logger) as Boolean {
+    var t = ConversationTests.setUp(true);
+    Settings.setTextOnly(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    Test.assertEqual(client.starts[0][1], true);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aFailedStartChangesNothing(logger as Test.Logger) as Boolean {
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    var calls = client.calls.size();
+    client.startAnswers[0].invoke(new Result(RESULT_TIMEOUT, -2, null));
+    client.startAnswers[0].invoke(new Result(RESULT_SERVER, 503, { "error" => "not_ready" }));
+    Test.assertEqual(c.state, STATE_LISTENING);
+    Test.assertEqual(c.error, "");
+    Test.assertEqual(client.calls.size(), calls);  // nothing sent again
+    Test.assertEqual(client.starts.size(), 1);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function noStartWhenTheMicrophoneFails(logger as Test.Logger) as Boolean {
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    var recorder = t[2] as FakeRecorder;
+    recorder.fails = true;
+    ConversationTests.open(c, client);
+    Test.assertEqual(c.state, STATE_ERROR);
+    Test.assertEqual(client.starts.size(), 0);
     ConversationTests.tearDown(c);
     return true;
 }

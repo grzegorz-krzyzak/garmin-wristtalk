@@ -475,12 +475,20 @@ class Conversation {
         _inputEnded = false;
         _speech = false;
         _textOnly = Settings.textOnly();
+        // The command's requests carry their time since this START (the integration logs it)
+        _client.timing = new CommandTiming(System.getTimer());
         _session = System.getTimer().format("%x") + Math.rand().format("%x");
         buzz(BUZZ_LISTEN);  // before the microphone opens - not in the recording
         if (!_recorder.start(method(:onAudioData), method(:onRecordingDone))) {
             fail(Settings.text(Rez.Strings.ErrMicStart), true);
             return;
         }
+        // Home Assistant listens from START, not from the microphone's first audio (2.5-3.5 s
+        // after START on the fēnix 8, measured with beta 1.7.22). After the microphone has started:
+        // sent before, a microphone that fails would leave the command open in Home Assistant until
+        // its cap. Only a signal - not one of the chunks in flight, not sent again, its answer
+        // ignored: the first real chunk gets any error, as without it
+        _client.startCommand(_session, _textOnly, method(:onCommandStarted));
         setState(STATE_LISTENING, SHOW_NOW);
         startTicks();
         // Its own deadline, not the wait timer: the first audio re-arms that one for "nothing said"
@@ -504,6 +512,10 @@ class Conversation {
         while (history.size() > HISTORY_SIZE) {
             history = history.slice(1, null);
         }
+    }
+
+    //! The empty start's answer: nothing to do (see listen)
+    function onCommandStarted(result as Result) as Void {
     }
 
     //! Listening, or after START until the integration has the command
@@ -542,6 +554,11 @@ class Conversation {
         _finalPending = true;
         _awaitingRest = true;
         _answeredAt = System.getTimer();
+        var timing = _client.timing;
+        if (timing != null) {
+            // The press, not "final" (up to REST_WAIT_MS later)
+            timing.endMs = _answeredAt - timing.startedAt;
+        }
         startAnswerDeadline();
         setState(STATE_RECOGNIZING, SHOW_NOW);
         WatchUi.requestUpdate();
@@ -1240,6 +1257,7 @@ class Conversation {
         Deferred.flush();
         var now = System.getTimer();
         tick++;
+        WatchClock.look(now);  // ties the clock's ms closer while the ticks run
         stepPulse(now);
         checkChunks(now);
         checkListening(now);

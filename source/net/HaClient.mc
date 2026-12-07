@@ -1,5 +1,6 @@
 import Toybox.Communications;
 import Toybox.Lang;
+import Toybox.System;
 
 //! What a request ended with, in plain kinds the logic can act on
 enum ResultKind {
@@ -64,6 +65,11 @@ class HaClient {
     const API = "/api/wristtalk/v1/";
 
     private var _app as String;
+    //! The current command's timing, set by the logic at START: its requests carry it
+    var timing as CommandTiming? = null;
+    //! The unit tests' phone; null - Connect IQ's own
+    var transport as Method(url as String, params as Dictionary<Object, Object>?, options as Dictionary,
+        callback as Method(code as Number, data as Dictionary or String or ByteArray or Null) as Void) as Void or Null = null;
 
     function initialize(appVersion as String) {
         _app = appVersion;
@@ -98,35 +104,44 @@ class HaClient {
         if (final) {
             headers["X-WT-Final"] = "1";
         }
+        var answer = timed(headers, final, done);
         request("command/" + session + "/" + offset, {
             :method => Communications.HTTP_REQUEST_METHOD_POST,
             :headers => headers,
             :body => audio,
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
-        }, done, null, true);
+        }, answer, null, true);
+    }
+
+    //! START: an empty chunk at offset 0 starts the command in Home Assistant before the microphone's
+    //! first audio; the first real chunk comes at offset 0 as well (the integration takes both)
+    function startCommand(session as String, textOnly as Boolean, done as Method(result as Result) as Void) as Void {
+        sendChunk(session, 0, []b, textOnly, false, done);
     }
 
     //! The watch's cancel of a command (protocol 7, BACK): `cancelled` - nothing of it runs; `too_late` -
     //! the agent has it (with `heard`). The same answer when sent again, so a timeout repeats it
     function cancel(session as String, done as Method(result as Result) as Void) as Void {
-        jsonPost("cancel/" + session, {} as Dictionary<Object, Object>, Settings.key(), done, true);
+        timedPost("cancel/" + session, done);
     }
 
     //! Long poll (4 s on the integration's side - longer does not come back through the phone):
     //! "waiting" means ask again
     function reply(session as String, done as Method(result as Result) as Void) as Void {
-        jsonPost("reply/" + session, {} as Dictionary<Object, Object>, Settings.key(), done, true);
+        timedPost("reply/" + session, done);
     }
 
     //! The reply's voice from `offset` while it is being made (protocol 6): whole Ogg pages - the
     //! first answer holds a few seconds of speech or the whole; RESULT_WAITING (202, after 4 s)
     //! when nothing new came; RESULT_EXPIRED (410) when it stopped; RESULT_NOT_FOUND (404): none
     function audioPiece(session as String, offset as Number, done as Method(result as Result) as Void) as Void {
+        var headers = buildHeaders(Settings.key());
+        var answer = timed(headers, false, done);
         request("audio/" + session + "/" + offset, {
             :method => Communications.HTTP_REQUEST_METHOD_GET,
-            :headers => buildHeaders(Settings.key()),
+            :headers => headers,
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_OCTET_STREAM
-        }, done, null, true);
+        }, answer, null, true);
     }
 
     // --- plumbing ---
@@ -137,6 +152,29 @@ class HaClient {
             headers["X-WT-Key"] = key;
         }
         return headers;
+    }
+
+    //! A command's request: its timing in the headers, its round trip measured; as it is without one
+    private function timed(headers as Dictionary, final as Boolean,
+            done as Method(result as Result) as Void) as Method(result as Result) as Void {
+        var commandTiming = timing;
+        if (commandTiming == null) {
+            return done;
+        }
+        var now = System.getTimer();
+        commandTiming.addTo(headers, now, final);
+        return new TimedAnswer(commandTiming, now, done).method(:onResult);
+    }
+
+    private function timedPost(path as String, done as Method(result as Result) as Void) as Void {
+        var headers = buildHeaders(Settings.key());
+        headers["Content-Type"] = Communications.REQUEST_CONTENT_TYPE_JSON;
+        var answer = timed(headers, false, done);
+        request(path, {
+            :method => Communications.HTTP_REQUEST_METHOD_POST,
+            :headers => headers,
+            :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
+        }, answer, {} as Dictionary<Object, Object>, true);
     }
 
     private function jsonPost(path as String, body as Dictionary<Object, Object>, key as String?,
@@ -168,7 +206,9 @@ class HaClient {
         // A handler object per request, not :context: without the phone Connect IQ calls the
         // callback at once with only the code and the data (on the fēnix 8 a three-argument
         // callback crashed the app with "Not Enough Arguments")
-        new PendingRequest(base + API + path, params, options, done, repeatable ? 1 : 0).send();
+        var pending = new PendingRequest(base + API + path, params, options, done, repeatable ? 1 : 0);
+        pending.transport = transport;
+        pending.send();
     }
 
     //! By the status alone: Connect IQ may drop the body of a status other than 200 (seen in the
