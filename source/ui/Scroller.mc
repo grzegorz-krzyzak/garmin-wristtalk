@@ -17,17 +17,31 @@ class Scroller {
 
     private var _speed as Float = 0.0;   // px/s
     private var _at as Number = 0;
+    private var _moved as Boolean = false;   // the user scrolled since the latest command
+    private var _base as Number or Null = null;
 
     function lines(count as Number) as Void {
         _speed = 0.0;
+        _moved = true;
         scroll = scroll - count * lineHeight;
         WatchUi.requestUpdate();
     }
 
     function drag(dy as Number) as Void {
         _speed = 0.0;
+        _moved = true;
         scroll = scroll + dy;
         WatchUi.requestUpdate();
+    }
+
+    //! Where the conversation's view starts now (`Bubbles.drawConversation`, before it applies `scroll`).
+    //! When it moves - the reply came and shows whole - the view follows it, unless the user has scrolled
+    //! since the latest command: then what they see stays where it is
+    function follow(base as Number) as Void {
+        if (_moved && _base != null) {
+            scroll = scroll + base - (_base as Number);
+        }
+        _base = base;
     }
 
     function glide(pxPerSecond as Float) as Void {
@@ -44,6 +58,8 @@ class Scroller {
     function reset() as Void {
         _speed = 0.0;
         scroll = 0;
+        _moved = false;
+        _base = null;
     }
 
     //! One frame of the glide; true while it moves

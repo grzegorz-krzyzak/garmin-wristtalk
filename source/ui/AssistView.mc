@@ -17,22 +17,16 @@ enum NoticeIcon {
 //! Draws what the conversation holds; knows nothing about the network
 class AssistView extends WatchUi.View {
 
-    // The START hint's arc (degrees: 0 = 3 o'clock, counter-clockwise; px from the screen's edge)
-    const HINT_FROM = 18;
-    const HINT_TO = 42;
-    const HINT_INSET = 5;
-    const HINT_WIDTH = 6;
-    const ICON_Y = 0.032;      // the reply-mode icon (centre), of the screen height - above the
-                               // status line and the watch's own microphone (at 0.045 it touched
-                               // it, at 0.028 it touched the screen's edge)
-    const STATUS_Y = 0.09;     // the status line (top), of the screen height
-
     private var _c as Conversation;
     private var _scroller as Scroller;
+    private var _layout as Layout;       // where everything goes on this watch's screen
+    private var _startHint as BitmapResource;   // the watch's own START hint, loaded once
     private var _commandsSeen as Number = 0;
 
     function initialize(conversation as Conversation, scroller as Scroller) {
         View.initialize();
+        _layout = Layout.ofThisWatch();
+        _startHint = WatchUi.loadResource(Rez.Drawables.StartHint) as BitmapResource;
         _c = conversation;
         _scroller = scroller;
         _c.onAskExit = method(:askExit);
@@ -72,71 +66,67 @@ class AssistView extends WatchUi.View {
 
     //! The pairing code to compare with Home Assistant, or what to do first
     private function drawPairing(dc as Dc) as Void {
-        var w = dc.getWidth();
-        var h = dc.getHeight();
+        var l = _layout;
+        var cx = l.centreX;
         var font = Graphics.FONT_XTINY;
         dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(w / 2, STATUS_Y * h, font, Settings.text(Rez.Strings.PairTitle), Graphics.TEXT_JUSTIFY_CENTER);
+        dc.drawText(cx, l.statusY, font, Settings.text(Rez.Strings.PairTitle), Graphics.TEXT_JUSTIFY_CENTER);
         drawHeaderLine(dc);
         var notice = _c.pairing.notice;
         var code = _c.pairing.code;
         if (code.length() == 6) {
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(w / 2, h * 0.38, Graphics.FONT_NUMBER_MEDIUM, code.substring(0, 3) + " " + code.substring(3, 6),
+            dc.drawText(cx, l.pairCodeY, Graphics.FONT_NUMBER_MEDIUM, code.substring(0, 3) + " " + code.substring(3, 6),
                 Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-            drawLines(dc, Settings.text(Rez.Strings.PairConfirmInHa), font, h * 0.55, Graphics.COLOR_LT_GRAY);
+            drawLines(dc, Settings.text(Rez.Strings.PairConfirmInHa), font, l.pairConfirmY, Graphics.COLOR_LT_GRAY);
         } else if (notice.equals(Settings.text(Rez.Strings.PairOpenInHa))) {
             // A short main line and a smaller hint where to find it, like pairing a TV
-            var main = Graphics.fitTextToArea(notice, Graphics.FONT_TINY, w * 0.74, h * 0.3, true);
+            var main = Graphics.fitTextToArea(notice, Graphics.FONT_TINY, l.textWide, l.noticeTall, true);
             if (main != null) {
                 dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-                dc.drawText(w / 2, h * 0.34, Graphics.FONT_TINY, main, Graphics.TEXT_JUSTIFY_CENTER);
+                dc.drawText(cx, l.pairOpenY, Graphics.FONT_TINY, main, Graphics.TEXT_JUSTIFY_CENTER);
             }
             // Where, then the button as Home Assistant draws it: "+ Add watch" in a rounded frame
             dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(w / 2, h * 0.62, font, Settings.text(Rez.Strings.PairOpenInHaHint), Graphics.TEXT_JUSTIFY_CENTER);
-            drawButton(dc, Settings.text(Rez.Strings.PairAddWatchButton), font, h * 0.62 + dc.getFontHeight(font) + 4);
+            dc.drawText(cx, l.pairOpenHintY, font, Settings.text(Rez.Strings.PairOpenInHaHint), Graphics.TEXT_JUSTIFY_CENTER);
+            drawButton(dc, Settings.text(Rez.Strings.PairAddWatchButton), font, l.pairOpenHintY + l.lineHeight + 4);
         } else if (notice.length() > 0) {
-            drawLines(dc, notice, font, h * 0.35, Graphics.COLOR_WHITE);
+            drawLines(dc, notice, font, l.pairNoticeY, Graphics.COLOR_WHITE);
         }
     }
 
     //! The thin line under the header (the status or a title). Every screen with a header has it.
-    //! Returns where it is.
-    private function drawHeaderLine(dc as Dc) as Number {
-        var lineY = (STATUS_Y * dc.getHeight() + dc.getFontHeight(Graphics.FONT_XTINY) + 4).toNumber();
-        var half = Bubbles.chordHalf(dc, lineY) * 0.7;
+    private function drawHeaderLine(dc as Dc) as Void {
+        var l = _layout;
         dc.setColor(Graphics.COLOR_DK_GRAY, Graphics.COLOR_TRANSPARENT);
-        dc.drawLine(dc.getWidth() / 2 - half, lineY, dc.getWidth() / 2 + half, lineY);
-        return lineY;
+        dc.drawLine(l.centreX - l.headerLineHalf, l.headerLineY, l.centreX + l.headerLineHalf, l.headerLineY);
     }
 
     //! A text on a filled button, centred, its top at `top`. Filled blue like the command bubbles: a thin
     //! ring (outline) shows every stair step on this screen (no anti-aliasing), a filled shape
     //! with the bubbles' radius does not
-    private function drawButton(dc as Dc, text as String, font as FontDefinition, top as Numeric) as Void {
-        var bw = dc.getTextWidthInPixels(text, font) + 24;
-        var bh = dc.getFontHeight(font) + 8;
+    private function drawButton(dc as Dc, text as String, font as FontDefinition, top as Number) as Void {
+        var bw = dc.getTextWidthInPixels(text, font) + 2 * _layout.buttonPadX;
+        var bh = _layout.lineHeight + 2 * _layout.buttonPadY;
         dc.setColor(Bubbles.COMMAND_BUBBLE, Graphics.COLOR_TRANSPARENT);
-        dc.fillRoundedRectangle((dc.getWidth() - bw) / 2, top, bw, bh, Bubbles.RADIUS);
+        dc.fillRoundedRectangle(_layout.centreX - bw / 2, top, bw, bh, _layout.bubbleRadius);
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(dc.getWidth() / 2, top + bh / 2, font, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        dc.drawText(_layout.centreX, top + bh / 2, font, text, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
 
     //! Wrapped, centred lines. Colours across the screens: what matters in white, what helps
     //! (hints, the status) in grey
-    private function drawLines(dc as Dc, text as String, font as FontDefinition, top as Numeric,
+    private function drawLines(dc as Dc, text as String, font as FontDefinition, top as Number,
             color as Number) as Void {
-        var fitted = Graphics.fitTextToArea(text, font, dc.getWidth() * 0.74, dc.getHeight() * 0.4, true);
+        var fitted = Graphics.fitTextToArea(text, font, _layout.textWide, _layout.textTall, true);
         if (fitted != null) {
             dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(dc.getWidth() / 2, top, font, fitted, Graphics.TEXT_JUSTIFY_CENTER);
+            dc.drawText(_layout.centreX, top, font, fitted, Graphics.TEXT_JUSTIFY_CENTER);
         }
     }
 
     private function drawConversationScreen(dc as Dc) as Void {
-        var w = dc.getWidth();
-        var h = dc.getHeight();
+        var l = _layout;
         var c = _c;
         // The status line stays quiet: one grey for every state, colour only for an error; the
         // bubbles below carry the colour
@@ -173,12 +163,12 @@ class AssistView extends WatchUi.View {
         // recording light, so there is no status
         if (status.length() > 0) {
             dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(w / 2, STATUS_Y * h, Graphics.FONT_XTINY, status, Graphics.TEXT_JUSTIFY_CENTER);
+            dc.drawText(l.centreX, l.statusY, Graphics.FONT_XTINY, status, Graphics.TEXT_JUSTIFY_CENTER);
         }
         // The reply mode, always at one place: in the middle above the status line (and above the
         // watch's own microphone while listening); hold UP switches it
         if (Capabilities.hasSpeaker()) {
-            drawSpeaker(dc, w / 2, ICON_Y * h, Settings.textOnly(), 1, Graphics.COLOR_LT_GRAY);
+            drawSpeaker(dc, l.centreX, l.iconY, Settings.textOnly(), l.iconScale, Graphics.COLOR_LT_GRAY);
         }
         // The START arc: blinking while the app waits for START (Conversation.pulseOn), steady where
         // START may be pressed, none where it does nothing. An empty idle screen also says what to do.
@@ -188,7 +178,7 @@ class AssistView extends WatchUi.View {
             drawStartHint(dc);
         }
         if (empty && c.popup.length() == 0) {
-            drawLines(dc, Settings.text(Rez.Strings.PressStartToSpeak), Graphics.FONT_XTINY, h * 0.42,
+            drawLines(dc, Settings.text(Rez.Strings.PressStartToSpeak), Graphics.FONT_XTINY, l.pressStartY,
                 Graphics.COLOR_WHITE);
         }
 
@@ -199,23 +189,23 @@ class AssistView extends WatchUi.View {
         for (var i = 0; i < c.history.size(); i++) {
             var entry = c.history[i];
             if (entry[0] == ENTRY_DIVIDER) {
-                items.add(Bubbles.dividerItem(dc, Settings.text(Rez.Strings.NewConversation), font));
+                items.add(Bubbles.dividerItem(Settings.text(Rez.Strings.NewConversation)));
                 continue;
             }
             anchor = items.size();
-            items.add(Bubbles.textItem(dc, entry[1] as String, font, true, Bubbles.COMMAND_BUBBLE, Graphics.COLOR_WHITE));
+            items.add(Bubbles.textItem(l, entry[1] as String, font, true, Bubbles.COMMAND_BUBBLE, Graphics.COLOR_WHITE));
             if (entry[3] == true) {
                 // A command that failed: a short grey note, the error itself is gone with its moment
-                items.add(Bubbles.noteItem(dc, Settings.text(Rez.Strings.NoReply), font));
+                items.add(Bubbles.noteItem(l, Settings.text(Rez.Strings.NoReply), font));
             } else if ((entry[2] as String).length() > 0) {
-                items.add(Bubbles.textItem(dc, entry[2] as String, font, false, Bubbles.REPLY_BUBBLE,
+                items.add(Bubbles.textItem(l, entry[2] as String, font, false, Bubbles.REPLY_BUBBLE,
                     Graphics.COLOR_WHITE));
             }
         }
         var taking = s == STATE_LISTENING || s == STATE_RECOGNIZING;
         if (c.heard.length() > 0 && !taking) {
             anchor = items.size();
-            items.add(Bubbles.textItem(dc, c.heard, font, true, Bubbles.COMMAND_BUBBLE, Graphics.COLOR_WHITE));
+            items.add(Bubbles.textItem(l, c.heard, font, true, Bubbles.COMMAND_BUBBLE, Graphics.COLOR_WHITE));
         } else if (taking) {
             // Blue dots where the command will appear. Listening: the three pulse together - the
             // voice coming in; recognising: they light up in turn, as the grey dots of the agent
@@ -229,21 +219,21 @@ class AssistView extends WatchUi.View {
                 items.add(Bubbles.dotsItem(false, Bubbles.REPLY_BUBBLE, false));
             }
         } else if (c.reply.length() > 0 && s != STATE_ERROR && !taking) {
-            items.add(Bubbles.textItem(dc, c.reply, font, false, Bubbles.REPLY_BUBBLE, Graphics.COLOR_WHITE));
+            items.add(Bubbles.textItem(l, c.reply, font, false, Bubbles.REPLY_BUBBLE, Graphics.COLOR_WHITE));
         }
         // Bubbles scroll under the line
-        var lineY = drawHeaderLine(dc);
+        drawHeaderLine(dc);
         // An error: like a system screen in the middle, not a reply bubble (orange on grey read
         // pink on purple on this screen, and it looked as if the assistant said it)
         if (s == STATE_ERROR) {
-            drawNotice(dc, lineY, NOTICE_ERROR, c.error, c.errorHint);
+            drawNotice(dc, NOTICE_ERROR, c.error, c.errorHint);
             return;
         }
         // A popup the same way, in place of the bubbles - not a framed box over them; once the
         // screen has caught up with the state (it follows a waiting look's minimum too)
         if (c.popup.length() > 0 && c.shown.settled()) {
             var kind = c.popupKind;
-            drawNotice(dc, lineY,
+            drawNotice(dc,
                 // BACK that did not stop the command (it runs): "!"; whether it did is not known: "?"
                 kind == POPUP_PAIRED ? NOTICE_DONE
                     : kind == POPUP_COMMAND_SENT || kind == POPUP_TOO_LATE ? NOTICE_ERROR
@@ -259,102 +249,111 @@ class AssistView extends WatchUi.View {
             _commandsSeen = c.commandCount;
             _scroller.reset();
         }
-        _scroller.lineHeight = dc.getFontHeight(font);
+        _scroller.lineHeight = l.lineHeight;
         _scroller.advance(System.getTimer());
-        _scroller.limitTo(Bubbles.drawConversation(dc, items, font, lineY + 6, h * 0.86, c.tick,
-            _scroller.scroll, anchor));
+        Bubbles.drawConversation(dc, l, items, font, c.tick, _scroller, anchor);
         if (_scroller.gliding()) {
             WatchUi.requestUpdate();
         }
     }
 
-    const MARK_RADIUS = 11;     // the mark on the error screen and the popups
-
-    //! The error screen and the popups, one layout in place of the bubbles: a small white mark,
-    //! the message in white, what to do below it in grey
-    private function drawNotice(dc as Dc, top as Numeric, icon as NoticeIcon, message as String,
-            hint as String) as Void {
-        var w = dc.getWidth();
-        var h = dc.getHeight();
-        var cx = w / 2;
-        var y = top + (h * 0.86 - top) * 0.18;
-        var cy = y + MARK_RADIUS;
-        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        if (icon == NOTICE_ERROR || icon == NOTICE_QUESTION) {
-            // White, as what matters on every screen; the colour stays in the status line only
-            dc.setPenWidth(3);
-            dc.drawCircle(cx, cy, MARK_RADIUS);
-            dc.setPenWidth(1);
-            dc.drawText(cx, cy, Graphics.FONT_XTINY, icon == NOTICE_ERROR ? "!" : "?",
-                Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
-        } else if (icon == NOTICE_DONE) {
-            dc.setPenWidth(3);
-            dc.drawLine(cx - 10, cy, cx - 3, cy + 7);
-            dc.drawLine(cx - 3, cy + 7, cx + 10, cy - 7);
-            dc.setPenWidth(1);
-        } else if (icon == NOTICE_CROSS) {
-            dc.setPenWidth(3);
-            dc.drawLine(cx - 8, cy - 8, cx + 8, cy + 8);
-            dc.drawLine(cx - 8, cy + 8, cx + 8, cy - 8);
-            dc.setPenWidth(1);
-        } else if (icon == NOTICE_NO_ENTRY) {
-            // A no-entry sign: a ring with a bar across - stop
-            dc.setPenWidth(3);
-            dc.drawCircle(cx, cy, MARK_RADIUS);
-            dc.fillRectangle(cx - MARK_RADIUS + 4, cy - 2, 2 * MARK_RADIUS - 8, 4);
-            dc.setPenWidth(1);
-        } else {
-            // The status line's speaker, at the mark's size
-            drawSpeaker(dc, cx, cy, icon == NOTICE_SPEAKER_OFF, 1.6, Graphics.COLOR_WHITE);
-        }
-        y += 2 * MARK_RADIUS + 8;
+    //! The error screen and the popups, one layout in place of the bubbles: a white mark, the message
+    //! in white, what to do below it in grey - the block as a whole in the middle of the area under the
+    //! header line
+    private function drawNotice(dc as Dc, icon as NoticeIcon, message as String, hint as String) as Void {
+        var l = _layout;
+        var cx = l.centreX;
         var font = Graphics.FONT_XTINY;
-        var text = Graphics.fitTextToArea(message, font, w * 0.72, h * 0.3, true);
+        var r = l.markRadius;
+        var text = Graphics.fitTextToArea(message, font, l.noticeWide, l.noticeTall, true);
+        var small = hint.length() > 0 ? Graphics.fitTextToArea(hint, font, l.noticeHintWide, l.noticeTall, true) : null;
+        var block = 2 * r + l.markGap;
+        if (text != null) {
+            block += Bubbles.split(text).size() * l.lineHeight;
+        }
+        if (small != null) {
+            block += l.hintGap + Bubbles.split(small).size() * l.lineHeight;
+        }
+        // The block's top: whole pixels, so its centre is the area's (to half a pixel)
+        var y = l.contentTop + (l.contentBottom - l.contentTop - block) / 2;
+        drawMark(dc, cx, y + r, icon);
+        y += 2 * r + l.markGap;
         if (text != null) {
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx, y, font, text, Graphics.TEXT_JUSTIFY_CENTER);
-            y += Bubbles.split(text).size() * dc.getFontHeight(font) + 6;
+            y += Bubbles.split(text).size() * l.lineHeight + l.hintGap;
         }
-        if (hint.length() > 0) {
-            var small = Graphics.fitTextToArea(hint, Graphics.FONT_XTINY, w * 0.7, h * 0.3, true);
-            if (small != null) {
-                dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
-                dc.drawText(cx, y, Graphics.FONT_XTINY, small, Graphics.TEXT_JUSTIFY_CENTER);
-            }
+        if (small != null) {
+            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+            dc.drawText(cx, y, font, small, Graphics.TEXT_JUSTIFY_CENTER);
         }
+    }
+
+    //! A notice's mark, white (what matters on every screen; the colour stays in the status line):
+    //! one ring for every mark - "!", "?", stop, cancelled, done - with its sign drawn inside to the
+    //! ring's size. The speaker has no ring: it is the reply mode's icon, the same as in the status line.
+    private function drawMark(dc as Dc, cx as Number, cy as Number, icon as NoticeIcon) as Void {
+        var r = _layout.markRadius;
+        if (icon == NOTICE_SPEAKER || icon == NOTICE_SPEAKER_OFF) {
+            // The status line's speaker (scale 1) at the ring's size
+            drawSpeaker(dc, cx, cy, icon == NOTICE_SPEAKER_OFF, r * 0.145, Graphics.COLOR_WHITE);
+            return;
+        }
+        var pen = _layout.markPen;
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
+        dc.setPenWidth(pen);
+        dc.drawCircle(cx, cy, r);
+        if (icon == NOTICE_ERROR || icon == NOTICE_QUESTION) {
+            dc.drawText(cx, cy, Graphics.FONT_XTINY, icon == NOTICE_ERROR ? "!" : "?",
+                Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+        } else if (icon == NOTICE_DONE) {
+            // A tick, its corner a little left of and below the centre - it looks centred so
+            var side = Layout.px(r * 0.45);
+            var cornerX = cx - Layout.px(r * 0.12);
+            var cornerY = cy + Layout.px(r * 0.33);
+            dc.drawLine(cx - side, cy, cornerX, cornerY);
+            dc.drawLine(cornerX, cornerY, cx + side, cy - Layout.px(r * 0.3));
+        } else if (icon == NOTICE_CROSS) {
+            var d = Layout.px(r * 0.35);
+            dc.drawLine(cx - d, cy - d, cx + d, cy + d);
+            dc.drawLine(cx - d, cy + d, cx + d, cy - d);
+        } else {
+            // No entry: a bar across - stop; an odd height and width, so the centre row and column are its own
+            var half = Layout.px(r * 0.6);
+            dc.fillRectangle(cx - half, cy - pen + 1, 2 * half + 1, 2 * pen - 1);
+        }
+        dc.setPenWidth(1);
     }
 
     //! A small grey speaker; with a slash for "text only", with a sound wave otherwise
     //! `scale` 1 in the status line, the mark's size on a popup
-    private function drawSpeaker(dc as Dc, x as Numeric, y as Numeric, muted as Boolean, scale as Numeric,
+    private function drawSpeaker(dc as Dc, x as Number, y as Number, muted as Boolean, scale as Numeric,
             color as Number) as Void {
         var k = scale;
+        // Its points in whole pixels from a whole centre (`Layout.px`), at any scale
+        var p1 = Layout.px(k);
+        var p2 = Layout.px(2 * k);
+        var p3 = Layout.px(3 * k);
+        var p5 = Layout.px(5 * k);
+        var p6 = Layout.px(6 * k);
+        var p7 = Layout.px(7 * k);
         dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.fillRectangle(x - 6 * k, y - 2 * k, 3 * k, 5 * k);
-        dc.fillPolygon([[x - 3 * k, y - 2 * k], [x + 1 * k, y - 6 * k], [x + 1 * k, y + 7 * k], [x - 3 * k, y + 3 * k]]);
-        dc.setPenWidth((2 * k).toNumber());
+        dc.fillRectangle(x - p6, y - p2, p3, p5);
+        dc.fillPolygon([[x - p3, y - p2], [x + p1, y - p6], [x + p1, y + p7], [x - p3, y + p3]]);
+        dc.setPenWidth(p2);
         if (muted) {
-            dc.drawLine(x - 7 * k, y + 6 * k, x + 7 * k, y - 6 * k);
+            dc.drawLine(x - p7, y + p6, x + p7, y - p6);
         } else {
-            dc.drawArc(x + 1 * k, y, 5 * k, Graphics.ARC_COUNTER_CLOCKWISE, -40, 40);
+            dc.drawArc(x + p1, y, p5, Graphics.ARC_COUNTER_CLOCKWISE, -40, 40);
         }
         dc.setPenWidth(1);
     }
 
-    //! The hint by the START button: the watch's own arc - its length, place and width from the
-    //! device's hint (`system_icon_dark__hint_action_menu`, the fēnix 8 Solar 51 mm: 18..42 degrees,
-    //! ~6 px, at the edge) - in our grey, as the rest of the screen's lines and marks
+    //! The hint by the START button: the watch's own (Garmin's Personality Library), white as the watch
+    //! draws it in its own apps - its shape, size and place for each watch come with the build (an arc on
+    //! the fēnix family, a bar on the Venu X1)
     private function drawStartHint(dc as Dc) as Void {
-        drawHintArc(dc, Graphics.COLOR_LT_GRAY, HINT_FROM, HINT_TO);
-    }
-
-    //! An arc of the watch's hint shape along the edge, `from`..`to` degrees counter-clockwise
-    private function drawHintArc(dc as Dc, color as Number, from as Number, to as Number) as Void {
-        var r = dc.getWidth() / 2;
-        dc.setColor(color, Graphics.COLOR_TRANSPARENT);
-        dc.setPenWidth(HINT_WIDTH);
-        dc.drawArc(r, r, r - HINT_INSET, Graphics.ARC_COUNTER_CLOCKWISE, from, to);
-        dc.setPenWidth(1);
+        dc.drawBitmap(_layout.hintX, _layout.hintY, _startHint);
     }
 }
 

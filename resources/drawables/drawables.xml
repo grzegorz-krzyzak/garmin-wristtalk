@@ -1,4 +1,7 @@
 <drawables>
     <bitmap id="LauncherIcon" filename="launcher_icon.png" dithering="none"/>
     <bitmap id="ComplicationIcon" filename="complication.svg"/>
+    <!-- The START hint: the watch's own (Garmin's Personality Library) - its shape for each watch (an arc by
+         the button on the fēnix family, a bar on the Venu X1); its place is system_loc__hint_button_right_top -->
+    <bitmap id="StartHint" personality="system_icon_dark__hint_button_right_top"/>
 </drawables>

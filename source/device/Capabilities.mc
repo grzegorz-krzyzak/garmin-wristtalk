@@ -21,6 +21,20 @@ module Capabilities {
         return System.getDeviceSettings().isTouchScreen;
     }
 
+    //! The screen: its size in pixels and its shape - a round screen (the fēnix family) or a rectangle
+    //! (the Venu X1); the UI's `Layout` works out where everything goes from these
+    function screenWidth() as Number {
+        return System.getDeviceSettings().screenWidth;
+    }
+
+    function screenHeight() as Number {
+        return System.getDeviceSettings().screenHeight;
+    }
+
+    function hasRoundScreen() as Boolean {
+        return System.getDeviceSettings().screenShape == System.SCREEN_SHAPE_ROUND;
+    }
+
     //! Smooth edges for the arcs and round shapes where the watch can draw them (Connect IQ 3.2+);
     //! without it the MIP screen shows every stair step
     function smoothEdges(dc as Graphics.Dc) as Void {
