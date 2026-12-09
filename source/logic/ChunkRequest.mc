@@ -30,6 +30,11 @@ class ChunkRequest {
         return new ChunkRequest(offset, size, final, tries + 1, _onResult);
     }
 
+    //! Still wanted by its command: the connection asks before it sends a timed-out try again
+    function wanted() as Boolean {
+        return !abandoned;
+    }
+
     function onResult(result as Result) as Void {
         if (!abandoned) {
             _onResult.invoke(self, result);

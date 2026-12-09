@@ -91,11 +91,14 @@ function theStoredSettingsKeepTheirMeaning(logger as Test.Logger) as Boolean {
     var idleExitS = Settings.number("idleExitS", 30);
     Application.Properties.setValue("volume", 0);
     var quiet = Settings.volume();
+    Application.Properties.setValue("volume", 1);
+    var medium = Settings.volume();
     putBack(kept);
     Test.assertEqual(listenOnOpen, false);
     Test.assertEqual(listenAfterReply, true);
     Test.assertEqual(volume, 95);
-    Test.assertEqual(quiet, 30);
+    Test.assertEqual(quiet, 40);
+    Test.assertEqual(medium, 70);
     Test.assertEqual(vibration, 0);
     Test.assertEqual(idleExitS, 60);
     return true;

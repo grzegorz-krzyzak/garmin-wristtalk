@@ -92,8 +92,8 @@ function aCommandsRequestsCarryItsTiming(logger as Test.Logger) as Boolean {
     var timing = new CommandTiming(System.getTimer() - 1500);
     timing.endMs = 1200;
     client.timing = timing;
-    client.sendChunk("s1", 0, [1]b, false, false, box.method(:done));
-    client.sendChunk("s1", 1, []b, false, true, box.method(:done));
+    client.sendChunk("s1", 0, [1]b, false, false, box.method(:done), null);
+    client.sendChunk("s1", 1, []b, false, true, box.method(:done), null);
     client.reply("s1", box.method(:done));
     client.cancel("s1", box.method(:done));
     client.audioPiece("s1", 0, box.method(:done));
@@ -107,7 +107,7 @@ function aCommandsRequestsCarryItsTiming(logger as Test.Logger) as Boolean {
     // An answer: the next request says how long the round trip took
     (phone.callbacks[0] as Method).invoke(200, { "state" => "listening" });
     Test.assertEqual(box.kind, RESULT_OK);
-    client.sendChunk("s1", 1, [2]b, false, false, box.method(:done));
+    client.sendChunk("s1", 1, [2]b, false, false, box.method(:done), null);
     Test.assert(phone.headers(5)["X-WT-Rtt"] != null);
     TimingTests.tearDown();
     return true;
@@ -118,7 +118,7 @@ function otherRequestsAndNoCommandCarryNoTiming(logger as Test.Logger) as Boolea
     var phone = new HeaderPhone();
     var client = TimingTests.client(phone);
     var box = new ResultBox();
-    client.sendChunk("s1", 0, [1]b, false, false, box.method(:done));  // no command's timing set
+    client.sendChunk("s1", 0, [1]b, false, false, box.method(:done), null);  // no command's timing set
     client.timing = new CommandTiming(System.getTimer());
     client.ping(box.method(:done));
     client.pollPairing("p1", box.method(:done));

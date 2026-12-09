@@ -54,14 +54,22 @@ class Player {
     //! More of the voice
     function add(data as ByteArray) as Void {
         if (_source != null) {
-            (_source as VoiceSource).add(data);
+            try {
+                (_source as VoiceSource).add(data);
+            } catch (e) {
+                failed();
+            }
         }
     }
 
     //! Nothing more comes: the source ends once the player has taken the rest
     function finish() as Void {
         if (_source != null) {
-            (_source as VoiceSource).finish();
+            try {
+                (_source as VoiceSource).finish();
+            } catch (e) {
+                failed();
+            }
         }
     }
 
@@ -89,8 +97,32 @@ class Player {
         }
         var finished = _source != null && (_source as VoiceSource).finishing;
         _replacedStops++;
-        Audio.Output.stop();
-        play(data, finished);
+        try {
+            Audio.Output.stop();
+            play(data, finished);
+        } catch (e) {
+            failed();
+        }
+    }
+
+    //! The watch refused the audio midway (a call threw): the sound stops and the voice ends as failed -
+    //! not a crash of the app
+    private function failed() as Void {
+        var onDone = _onDone;
+        _detached = false;
+        release();
+        _source = null;
+        if (_playing) {
+            _playing = false;
+            try {
+                Audio.Output.stop();
+            } catch (e) {
+                // already refusing: nothing more to stop
+            }
+        }
+        if (onDone != null) {
+            (onDone as Method(ok as Boolean) as Void).invoke(false);
+        }
     }
 
     //! The voice is over for the app (its net) but the sound plays on: its end reaches nothing

@@ -53,6 +53,7 @@
     <string id="StartToRetry">Press START to try again</string>
     <string id="ReopenToRetry">Close WristTalk and open it again</string>
     <string id="NoReply">No reply</string>
+    <string id="ReplyEmpty">Done</string>
     <string id="HelpTitle">Help</string>
     <string id="ComplicationTextTitle">Watch face text</string>
     <string id="ComplicationTextPrompt">Shown next to the WristTalk icon on a watch face (Face It and some Connect IQ faces). Up to 12 characters; empty shows the icon alone.</string>

@@ -4,49 +4,55 @@ import Toybox.WatchUi;
 
 class AssistDelegate extends WatchUi.BehaviorDelegate {
 
-    private var _session as Conversation;
+    private var _conversation as Conversation;
     private var _scroller as Scroller;
 
-    function initialize(session as Conversation, scroller as Scroller) {
+    function initialize(conversation as Conversation, scroller as Scroller) {
         BehaviorDelegate.initialize();
-        _session = session;
+        _conversation = conversation;
         _scroller = scroller;
     }
 
-    // A physical button was pressed just now: a "select" right after it is START, a "select" without
-    // it is a tap on the screen (the fēnix 8 turns both into the same select;
-    // onKey never gets START - key 4, KEY_ENTER - only onKeyPressed does)
+    // The presses, stamped: a select right after START's own press is START, any other select is a tap
+    // on the screen (the fēnix 8 turns both into the same select; onKey never gets START - key 4,
+    // KEY_ENTER - only onKeyPressed does). A page right after any press is UP / DOWN, else a swipe.
     private var _keyAt as Number = -10000;
+    private var _startAt as Number = -10000;
     const SWIPE_LINES = 4;
 
     function onKeyPressed(keyEvent as WatchUi.KeyEvent) as Boolean {
-        _keyAt = System.getTimer();
+        var now = System.getTimer();
+        _keyAt = now;
+        if (Input.isStart(keyEvent.getKey())) {
+            _startAt = now;
+        }
         return false;
     }
 
     private function fromButton() as Boolean {
-        return System.getTimer() - _keyAt < 1500;
+        return Input.fromPress(_keyAt, System.getTimer());
     }
 
-    //! START, or a tap: only START starts a command - touching the dimmed screen to wake it does
-    //! nothing
+    //! START, or a tap: only START starts a command - touching the dimmed screen to wake it, or a tap
+    //! right after UP / DOWN, does nothing
     function onSelect() as Boolean {
-        if (fromButton()) {
-            _session.onSelect();
+        if (Input.fromPress(_startAt, System.getTimer())) {
+            _startAt = -10000;  // one press, one START: a tap or a palm right after it is not another
+            _conversation.onSelect();
         }
         return true;
     }
 
     //! BACK cancels the current step; on the idle screen the default closes the app
     function onBack() as Boolean {
-        return _session.onBack();
+        return _conversation.onBack();
     }
 
     //! Hold UP: the menu - "Text only" and "Pair again" (the Garmin way: hold UP = menu)
     function onMenu() as Boolean {
         // Marked before it shows: the hide that follows is the menu's, not the system's
-        _session.onCovered();
-        WatchUi.pushView(AppMenu.build(_session), new AppMenuDelegate(_session), WatchUi.SLIDE_UP);
+        _conversation.onCovered();
+        WatchUi.pushView(AppMenu.build(_conversation), new AppMenuDelegate(_conversation), WatchUi.SLIDE_UP);
         return true;
     }
 
@@ -68,7 +74,7 @@ class AssistDelegate extends WatchUi.BehaviorDelegate {
             if (dt > 0) {
                 _dragV = 0.6 * _dragV + 0.4 * (dy * 1000.0 / dt);
             }
-            if (!_session.onScrollInput()) {
+            if (!_conversation.onScrollInput()) {
                 _scroller.drag(dy);
             }
         } else {
@@ -100,7 +106,7 @@ class AssistDelegate extends WatchUi.BehaviorDelegate {
     //! DOWN further into a long reply, UP back to earlier messages; a swipe right after a drag is
     //! the same finger - the drag has scrolled already
     private function scrollLines(count as Number) as Void {
-        if (!dragged() && !_session.onScrollInput()) {
+        if (!dragged() && !_conversation.onScrollInput()) {
             _scroller.lines(count);
         }
     }

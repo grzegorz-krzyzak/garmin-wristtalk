@@ -45,13 +45,18 @@ class FakeClient extends HaClient {
     }
 
     function sendChunk(session as String, offset as Number, audio as ByteArray, textOnly as Boolean,
-            final as Boolean, done as Method(result as Result) as Void) as Void {
+            final as Boolean, done as Method(result as Result) as Void, wanted as (Method() as Boolean) or Null) as Void {
         calls.add("chunk");
         lastChunk = [offset, audio.size(), textOnly, final];
         if (final) {
             finals++;
         }
         pending.add(done);
+    }
+
+    //! Closing the app: what is still on its way is dropped
+    function cancelAll() as Void {
+        calls.add("cancelAll");
     }
 
     function startCommand(session as String, textOnly as Boolean, done as Method(result as Result) as Void) as Void {
@@ -918,8 +923,8 @@ function historyKeepsTheEarlierExchange(logger as Test.Logger) as Boolean {
     client.answer(RESULT_OK, 200, { "reply" => "b", "audio" => false });
     c.onSelect();
     Test.assertEqual(c.history.size(), 1);
-    Test.assertEqual(c.history[0][1], "a");
-    Test.assertEqual(c.history[0][2], "b");
+    Test.assertEqual(c.history[0].command, "a");
+    Test.assertEqual(c.history[0].reply, "b");
     ConversationTests.tearDown(c);
     return true;
 }
@@ -952,6 +957,25 @@ function aTapDoesNotStartOnlyTheStartButtonDoes(logger as Test.Logger) as Boolea
     delegate.onKeyPressed(new WatchUi.KeyEvent(WatchUi.KEY_ENTER, WatchUi.PRESS_TYPE_DOWN));
     delegate.onSelect();
     Test.assertEqual(c.state, STATE_LISTENING);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aTapRightAfterUpOrDownIsNotStart(logger as Test.Logger) as Boolean {
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var delegate = new AssistDelegate(c, new Scroller());
+    c.startOnce();
+    // UP or DOWN pressed, then a tap within the window: the tap is a tap, not START - only START's own
+    // press makes a select START ("final" goes only from START)
+    delegate.onKeyPressed(new WatchUi.KeyEvent(WatchUi.KEY_UP, WatchUi.PRESS_TYPE_DOWN));
+    delegate.onSelect();
+    Test.assertEqual(c.state, STATE_IDLE);
+    delegate.onKeyPressed(new WatchUi.KeyEvent(WatchUi.KEY_DOWN, WatchUi.PRESS_TYPE_DOWN));
+    delegate.onSelect();
+    Test.assertEqual(c.state, STATE_IDLE);
     ConversationTests.tearDown(c);
     return true;
 }
@@ -1101,7 +1125,7 @@ function aLostChunkIsSentAgain(logger as Test.Logger) as Boolean {
     ConversationTests.open(c, client);
     c.onAudioData([1, 2]b);
     // Lost on the phone (code 0): the same chunk again, the command goes on
-    client.answer(RESULT_ERROR, 0, null);
+    client.answer(HaClient.classify(0, null), 0, null);
     Test.assertEqual(c.state, STATE_LISTENING);
     Test.assertEqual(client.lastChunk[0], 0);
     Test.assertEqual(client.lastChunk[1], 2);
@@ -1118,10 +1142,10 @@ function aChunkLostThreeTimesIsAConnectionError(logger as Test.Logger) as Boolea
     var client = t[1] as FakeClient;
     ConversationTests.open(c, client);
     c.onAudioData([1]b);
-    client.answer(RESULT_ERROR, 0, null);
+    client.answer(HaClient.classify(0, null), 0, null);
     client.answer(RESULT_TIMEOUT, -300, null);
     Test.assertEqual(c.state, STATE_LISTENING);
-    client.answer(RESULT_ERROR, 0, null);
+    client.answer(HaClient.classify(0, null), 0, null);
     Test.assertEqual(c.state, STATE_ERROR);
     Test.assertEqual(c.error, Lang.format(Settings.text(Rez.Strings.ErrConnection), [0]));
     ConversationTests.tearDown(c);
@@ -1729,7 +1753,7 @@ class ChunkSpy extends HaClient {
     }
 
     function sendChunk(session as String, offset as Number, audio as ByteArray, textOnly as Boolean,
-            final as Boolean, done as Method(result as Result) as Void) as Void {
+            final as Boolean, done as Method(result as Result) as Void, wanted as (Method() as Boolean) or Null) as Void {
         sent = [session, offset, audio.size(), textOnly, final];
     }
 }
@@ -1805,6 +1829,92 @@ function noStartWhenTheMicrophoneFails(logger as Test.Logger) as Boolean {
     ConversationTests.open(c, client);
     Test.assertEqual(c.state, STATE_ERROR);
     Test.assertEqual(client.starts.size(), 0);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function anEmptyReplyIsDoneAndAnUnknownAnswerAnError(logger as Test.Logger) as Boolean {
+    // The agent said nothing: the command went through - "Done" under it, now and in the history
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    client.answerLast(RESULT_OK, 200, { "state" => "heard", "heard" => "Zgaś światło" });
+    // The integration marks it with a voice, but there is no voice of nothing: none is asked for
+    var calls = client.calls.size();
+    client.answerLast(RESULT_OK, 200, { "reply" => "", "audio" => true });
+    Test.assertEqual(c.state, STATE_IDLE);
+    Test.assertEqual(client.calls.size(), calls);
+    Test.assert(c.answeredEmpty);
+    c.onSelect();
+    Test.assert(c.history[c.history.size() - 1].empty);
+    Test.assert(!c.answeredEmpty);
+    ConversationTests.tearDown(c);
+    // An answer that says neither "waiting", "nothing" nor a reply: not taken for one - a connection
+    // error, START tries again
+    t = ConversationTests.setUp(true);
+    c = t[0] as Conversation;
+    client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    client.answerLast(RESULT_OK, 200, { "state" => "heard", "heard" => "Zgaś światło" });
+    client.answerLast(RESULT_OK, 200, { "state" => "thinking" });
+    Test.assertEqual(c.state, STATE_ERROR);
+    Test.assert(c.canRetry);
+    Test.assertEqual(c.error, Lang.format(Settings.text(Rez.Strings.ErrConnection), [200]));
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aTapRightAfterStartDoesNotEndTheCommand(logger as Test.Logger) as Boolean {
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var delegate = new AssistDelegate(c, new Scroller());
+    c.startOnce();
+    delegate.onKeyPressed(new WatchUi.KeyEvent(WatchUi.KEY_ENTER, WatchUi.PRESS_TYPE_DOWN));
+    delegate.onSelect();
+    Test.assertEqual(c.state, STATE_LISTENING);
+    // A tap (or a palm) right after: START's press is used up - listening goes on, no "final"
+    delegate.onSelect();
+    Test.assertEqual(c.state, STATE_LISTENING);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function pairingAgainLeavesNoDoneOnTheEmptyScreen(logger as Test.Logger) as Boolean {
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    client.answerLast(RESULT_OK, 200, { "state" => "heard", "heard" => "Zgaś światło" });
+    client.answerLast(RESULT_OK, 200, { "reply" => "", "audio" => false });
+    Test.assert(c.answeredEmpty);
+    c.onPaired();
+    Test.assert(!c.answeredEmpty);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function anAppOpenedAndLeftBeforeItsCheckDoesNotListen(logger as Test.Logger) as Boolean {
+    // "Listen as soon as it opens": the user goes to the watch face before Home Assistant has answered
+    // the check - the microphone does not open there; START on return
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    var recorder = t[2] as FakeRecorder;
+    c.startOnce();
+    c.onBackground();
+    client.answer(RESULT_OK, 200, {});
+    c.onConnected();
+    Test.assert(!recorder.started);
+    Test.assert(c.state != STATE_LISTENING);
     ConversationTests.tearDown(c);
     return true;
 }

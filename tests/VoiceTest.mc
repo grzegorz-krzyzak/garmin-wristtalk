@@ -1,3 +1,4 @@
+import Toybox.Application;
 import Toybox.Lang;
 import Toybox.System;
 import Toybox.Test;
@@ -551,6 +552,125 @@ function aWholeVoiceCutBeforeItStartedIsFreedByTheNetAsCutOff(logger as Test.Log
     player.end(true);
     Test.assertEqual(c.state, STATE_IDLE);
     Test.assertEqual(c.popup, Settings.text(Rez.Strings.VoiceCutOff));
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aFailedVoiceIsSaidBeforeTheMicrophoneOpensAgain(logger as Test.Logger) as Boolean {
+    // "Keep listening": the voice cut off is said (vibration, a note) first - the microphone opens only
+    // after the note, not under it
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("afterReply", 1);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    VoiceTests.toPlaying(c, client);
+    c.onVoiceEnd(VOICE_CUT_OFF);
+    Test.assertEqual(c.popup, Settings.text(Rez.Strings.VoiceCutOff));
+    Test.assert(c.state != STATE_LISTENING);
+    // The note's time is over (the wait, called here): listening
+    c.listenAfterVoiceNote();
+    Test.assertEqual(c.state, STATE_LISTENING);
+    Test.assertEqual(c.popup, "");
+    ConversationTests.tearDown(c);
+    // BACK on the note: no listening after it
+    t = ConversationTests.setUp(true);
+    Application.Properties.setValue("afterReply", 1);
+    c = t[0] as Conversation;
+    client = t[1] as FakeClient;
+    VoiceTests.toPlaying(c, client);
+    c.onVoiceEnd(VOICE_NOT_ARRIVED);
+    Test.assertEqual(c.popup, Settings.text(Rez.Strings.VoiceNotArrived));
+    c.onBack();
+    c.listenAfterVoiceNote();
+    Test.assertEqual(c.state, STATE_IDLE);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+//! A player the watch refuses midway: handing it more ends the voice as failed, at once
+(:test)
+class RefusingPlayer extends FakePlayer {
+
+    private var _done as Method(ok as Boolean) as Void or Null = null;
+
+    function initialize() {
+        FakePlayer.initialize();
+    }
+
+    function start(data as ByteArray, volume as Number, whole as Boolean,
+            onDone as Method(ok as Boolean) as Void) as Boolean {
+        _done = onDone;
+        return FakePlayer.start(data, volume, whole, onDone);
+    }
+
+    function add(data as ByteArray) as Void {
+        var done = _done;
+        _done = null;
+        if (done != null) {
+            (done as Method(ok as Boolean) as Void).invoke(false);
+        }
+    }
+}
+
+(:test)
+function aVoiceThePlayerRefusesAtItsStartEndsThere(logger as Test.Logger) as Boolean {
+    var t = ConversationTests.setUp(true);
+    var client = t[1] as FakeClient;
+    var c = new Conversation(client, t[2] as FakeRecorder, new RefusingPlayer());
+    VoiceTests.toVoice(c, client);
+    // Two pieces before the voice starts: the player refuses the second one handed over at the start -
+    // the voice is over, cut off, and the screen does not say "Replying"
+    client.answer(RESULT_OK, 200, VoiceTests.pages(0, [0, 0, 1000] as Array<Number>, false));
+    client.answer(RESULT_OK, 200, VoiceTests.pages(3, [2000, 3000, 4000] as Array<Number>, false));
+    c.checkVoice(System.getTimer() + 5000);
+    Test.assert(c.state != STATE_PLAYING);
+    Test.assertEqual(c.popup, Settings.text(Rez.Strings.VoiceCutOff));
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function inTheBackgroundKeepListeningDoesNotOpenTheMicrophone(logger as Test.Logger) as Boolean {
+    // The reply's voice ends while the app is away (the watch face): the microphone waits for START
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("afterReply", 1);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    VoiceTests.toPlaying(c, client);
+    c.onBackground();
+    c.onVoiceEnd(VOICE_DONE);
+    Test.assert(c.state != STATE_LISTENING);
+    ConversationTests.tearDown(c);
+    // Away during the note of a failed voice and back before its time is over: leaving dropped the
+    // listening after it - the microphone does not open on return
+    t = ConversationTests.setUp(true);
+    Application.Properties.setValue("afterReply", 1);
+    c = t[0] as Conversation;
+    client = t[1] as FakeClient;
+    VoiceTests.toPlaying(c, client);
+    c.onVoiceEnd(VOICE_CUT_OFF);
+    c.onBackground();
+    c.onForeground();
+    c.listenAfterVoiceNote();
+    Test.assert(c.state != STATE_LISTENING);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theMenuOnAFailedVoicesNoteStopsKeepListening(logger as Test.Logger) as Boolean {
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("afterReply", 1);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    VoiceTests.toPlaying(c, client);
+    c.onVoiceEnd(VOICE_CUT_OFF);
+    // The menu over the note, closed again before its time is over: the microphone stays closed
+    c.onCovered();
+    c.onUncovered();
+    c.listenAfterVoiceNote();
+    Test.assert(c.state != STATE_LISTENING);
     ConversationTests.tearDown(c);
     return true;
 }

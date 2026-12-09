@@ -36,6 +36,32 @@ enum EntryKind {
     ENTRY_DIVIDER       // "new conversation": Home Assistant forgot the earlier one (5 min)
 }
 
+//! One earlier entry of the conversation on screen: a command and its reply - or, when it failed, no
+//! reply (the error is gone with its moment) - or the "new conversation" line
+class HistoryEntry {
+
+    var kind as EntryKind;
+    var command as String;
+    var reply as String;
+    var failed as Boolean;
+    var empty as Boolean = false;   // went through, the agent said nothing: "Done" under it
+
+    function initialize(kind as EntryKind, command as String, reply as String, failed as Boolean) {
+        self.kind = kind;
+        self.command = command;
+        self.reply = reply;
+        self.failed = failed;
+    }
+
+    static function exchange(command as String, reply as String, failed as Boolean) as HistoryEntry {
+        return new HistoryEntry(ENTRY_EXCHANGE, command, reply, failed);
+    }
+
+    static function divider() as HistoryEntry {
+        return new HistoryEntry(ENTRY_DIVIDER, "", "", false);
+    }
+}
+
 //! The logic of the app: states, the conversation on screen, settings, timers, decisions. It knows
 //! neither the screen nor how a request travels - the client, recorder and player are passed in,
 //! so the tests can use fakes.
@@ -77,7 +103,7 @@ class Conversation {
     // BACK's cancel: no answer by then - "not confirmed". Measured: confirmed in 0.3-2.1 s (20 tries, Wi-Fi and
     // 5G); the longest rounded up to a second, plus one
     static const CANCEL_CONFIRM_MS = 4000;
-    const CANCEL_RETRY_MS = 500;         // a cancel failing at once is sent again after this
+    static const CANCEL_RETRY_MS = 500;         // a cancel failing at once is sent again after this
 
     var state as State = STATE_IDLE;
     var heard as String = "";
@@ -97,14 +123,18 @@ class Conversation {
     //! The view's way to put up the "Exit?" question (the watch's own yes / no)
     var onAskExit as Method() as Void or Null = null;
     private var _askingExit as Boolean = false;
+    //! "Keep listening" after a failed voice: the microphone opens once its note has been shown
+    private var _listenAfterNote as Boolean = false;
     //! While pulsing: the START arc on (true) or off. Switched by the clock every PULSE_MS, not by
     //! counting ticks - the fast ticks (a popup, the screen catching up) may come in between
     var pulseOn as Boolean = true;
     var tick as Number = 0;
     //! Counts the commands begun (and a cleared conversation): the view scrolls back to the latest
     var commandCount as Number = 0;
-    //! Earlier entries, oldest first: [kind, command, reply, isError]
-    var history as Array<Array> = [] as Array<Array>;
+    //! The command went through and the agent said nothing (an empty reply): "Done" under it
+    var answeredEmpty as Boolean = false;
+    //! Earlier entries, oldest first
+    var history as Array<HistoryEntry> = [] as Array<HistoryEntry>;
 
     private var _client as HaClient;
     private var _recorder as Recorder;
@@ -116,9 +146,8 @@ class Conversation {
     private var _lastCommandAt as Number?;
     // The current command
     private var _session as String = "";
-    private var _audio as ByteArray = []b;
-    private var _sent as Number = 0;
-    private var _inFlight as Array<ChunkRequest> = [] as Array<ChunkRequest>;
+    // The command's audio on its way (what went, what is in flight); "final" is decided here
+    private var _upload as Upload;
     private var _finalPending as Boolean = false;
     // Home Assistant said "recognizing": the command has ended there, more audio is not sent
     private var _inputEnded as Boolean = false;
@@ -131,9 +160,7 @@ class Conversation {
     // The open reply poll and ping - abandoned when their command or key is given up
     private var _replyRequest as AnswerRequest?;
     // The cancel of a command (BACK while listening or recognising) until its answer or CANCEL_CONFIRM_MS
-    private var _cancelRequest as AnswerRequest?;
-    private var _cancelSession as String = "";
-    private var _cancelUntil as Number = 0;
+    private var _cancel as Cancel;
     private var _pingRequest as AnswerRequest?;
     private var _answeredAt as Number = 0;   // the house's last answer in this command
     private var _listenUntil as Number = 0;  // listening ends by itself then
@@ -159,6 +186,8 @@ class Conversation {
         _player = player;
         pairing = new Pairing(client, _waitTimer, method(:onPaired), method(:onPairingGaveUp));
         idle = new IdleClose(method(:onIdleWarning));
+        _cancel = new Cancel(client, CANCEL_CONFIRM_MS, CANCEL_RETRY_MS, method(:onCancelAnswer));
+        _upload = new Upload(client, CHUNKS_IN_FLIGHT, CHUNK_TRIES, CHUNK_ANSWER_MS, method(:onChunk));
         Deferred.wake = method(:onDeferred);
     }
 
@@ -278,6 +307,14 @@ class Conversation {
         _recorder.stop();
         stopVoice();
         _player.stop();
+        _upload.stop();
+        abandon(_replyRequest);
+        _replyRequest = null;
+        abandon(_pingRequest);
+        _pingRequest = null;
+        _cancel.end();
+        pairing.pause();
+        _client.cancelAll();
     }
 
     // --- pairing ------------------------------------------------------------------------------
@@ -309,7 +346,7 @@ class Conversation {
         Settings.clearKey();
         Settings.clearPairingInProgress();
         stopCommand();
-        endCancel();  // its retry would take the wait the pairing uses, its late answer the screen
+        endCancel();  // its late answer would take the screen
         pairing.notice = "";
         beginPairing();
     }
@@ -330,9 +367,10 @@ class Conversation {
     //! A new watch for Home Assistant, with a new conversation: the old one goes from the screen
     //! too (it may show the house to whoever holds a removed watch)
     function onPaired() as Void {
-        history = [] as Array<Array>;
+        history = [] as Array<HistoryEntry>;
         heard = "";
         reply = "";
+        answeredEmpty = false;
         error = "";
         commandCount++;
         _lastCommandAt = null;
@@ -454,19 +492,27 @@ class Conversation {
             WatchUi.requestUpdate();
             return;
         }
+        // Away from the screen (the watch face): nothing listens unseen - idle, the idle time running, START
+        // on return (opening the app, "keep listening", a failed voice's note - every way ends here)
+        if (_inBackground) {
+            setState(STATE_IDLE, SHOW_NOW);
+            armIdle();
+            WatchUi.requestUpdate();
+            return;
+        }
         idle.stop();
         stopPulse();
         _waitTimer.stop();
+        _listenAfterNote = false;
         keepCurrentInHistory();
         heard = "";
         reply = "";
+        answeredEmpty = false;
         error = "";
         errorHint = "";
         popup = "";
         commandCount++;
-        _audio = []b;
-        _sent = 0;
-        abandonChunks();
+        _upload.stop();
         abandon(_replyRequest);
         _replyRequest = null;
         _finalPending = false;
@@ -477,7 +523,8 @@ class Conversation {
         _textOnly = Settings.textOnly();
         // The command's requests carry their time since this START (the integration logs it)
         _client.timing = new CommandTiming(System.getTimer());
-        _session = System.getTimer().format("%x") + Math.rand().format("%x");
+        _session = Ids.random();
+        _upload.begin(_session, _textOnly);
         buzz(BUZZ_LISTEN);  // before the microphone opens - not in the recording
         if (!_recorder.start(method(:onAudioData), method(:onRecordingDone))) {
             fail(Settings.text(Rez.Strings.ErrMicStart), true);
@@ -501,12 +548,14 @@ class Conversation {
     //! "New conversation" after 5 minutes: Home Assistant has forgotten the earlier one
     private function keepCurrentInHistory() as Void {
         if (heard.length() > 0) {
-            history.add([ENTRY_EXCHANGE, heard, state == STATE_ERROR ? error : reply, state == STATE_ERROR]);
+            var entry = HistoryEntry.exchange(heard, state == STATE_ERROR ? error : reply, state == STATE_ERROR);
+            entry.empty = answeredEmpty && state != STATE_ERROR;
+            history.add(entry);
         }
         var now = System.getTimer();
         if (_lastCommandAt != null && now - _lastCommandAt > CONVERSATION_TIMEOUT_MS && history.size() > 0
-                && history[history.size() - 1][0] != ENTRY_DIVIDER) {
-            history.add([ENTRY_DIVIDER, "", "", false]);
+                && history[history.size() - 1].kind != ENTRY_DIVIDER) {
+            history.add(HistoryEntry.divider());
         }
         _lastCommandAt = now;
         while (history.size() > HISTORY_SIZE) {
@@ -529,10 +578,10 @@ class Conversation {
         if (!takingAudio() || _inputEnded) {
             return;
         }
-        if (_audio.size() == 0) {
+        if (!_upload.hasAudio()) {
             waitThen(NO_SPEECH_MS, method(:onNoSpeech));
         }
-        _audio.addAll(data);
+        _upload.add(data);
         sendChunk(false);
     }
 
@@ -577,49 +626,24 @@ class Conversation {
         sendChunk(true);
     }
 
-    //! Up to CHUNKS_IN_FLIGHT chunk requests at a time; what comes meanwhile goes with the next one.
-    //! "final" goes as soon as the microphone is done, past the chunks still on their way - the
-    //! integration closes the input once everything up to its end is in (protocol 4); one at a time
+    //! A chunk while the command is being taken (Upload: up to CHUNKS_IN_FLIGHT at a time). "final"
+    //! only from here, and only from START, the listening cap or its answer asking for it again - never
+    //! from Upload's own ways (a resend, an abandoned chunk, an error)
     private function sendChunk(final as Boolean) as Void {
-        if (!takingAudio() || (final ? finalInFlight() : _inFlight.size() >= CHUNKS_IN_FLIGHT)) {
+        if (!takingAudio()) {
             return;
         }
-        if (_audio.size() <= _sent && !final) {
-            return;
+        if (final) {
+            _upload.sendFinal();
+        } else {
+            _upload.sendNext();
         }
-        var offset = _sent;
-        _sent = _audio.size();
-        send(new ChunkRequest(offset, _sent - offset, final, 1, method(:onChunk)));
-    }
-
-    private function finalInFlight() as Boolean {
-        for (var i = 0; i < _inFlight.size(); i++) {
-            if (_inFlight[i].final) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private function send(request as ChunkRequest) as Void {
-        _inFlight.add(request);
-        _client.sendChunk(_session, request.offset, _audio.slice(request.offset, request.offset + request.size),
-            _textOnly && request.offset == 0, request.final, request.method(:onResult));
-    }
-
-    //! A chunk that did not arrive goes again while tries are left; true when it went
-    private function resend(request as ChunkRequest) as Boolean {
-        if (request.tries >= CHUNK_TRIES) {
-            return false;
-        }
-        send(request.next());
-        return true;
     }
 
     //! Lost on the way through the phone - not refused by Home Assistant. Not "no phone": that
     //! answer comes at once (0.02 s) and stays until Bluetooth is back
     private function lost(result as Result) as Boolean {
-        return result.kind == RESULT_TIMEOUT || result.kind == RESULT_ERROR;
+        return result.kind == RESULT_TIMEOUT || result.kind == RESULT_LOST;
     }
 
     //! A chunk request without an answer for CHUNK_ANSWER_MS counts as lost (from the ticks while
@@ -628,16 +652,8 @@ class Conversation {
         if (!takingAudio()) {
             return;
         }
-        for (var i = 0; i < _inFlight.size(); i++) {
-            var request = _inFlight[i];
-            if (now - request.sentAt > CHUNK_ANSWER_MS) {
-                request.abandoned = true;
-                _inFlight.remove(request);
-                if (!resend(request)) {
-                    fail(Messages.describe(new Result(RESULT_TIMEOUT, 0, null)), true);
-                }
-                return;
-            }
+        if (!_upload.check(now)) {
+            fail(Messages.describe(new Result(RESULT_TIMEOUT, 0, null)), true);
         }
     }
 
@@ -691,20 +707,13 @@ class Conversation {
         }
     }
 
-    private function abandonChunks() as Void {
-        for (var i = 0; i < _inFlight.size(); i++) {
-            _inFlight[i].abandoned = true;
-        }
-        _inFlight = [] as Array<ChunkRequest>;
-    }
-
+    //! A chunk's answer (Upload has taken it off the requests in flight): what it means for the command
     function onChunk(request as ChunkRequest, result as Result) as Void {
-        _inFlight.remove(request);
         if (!takingAudio()) {
             return;
         }
         if (!result.ok()) {
-            if (!(lost(result) && resend(request))) {
+            if (!(lost(result) && _upload.resend(request))) {
                 failRequest(result);
             }
             return;
@@ -718,8 +727,7 @@ class Conversation {
             startAnswerDeadline();
             // The recording is in Home Assistant: not kept for the rest of the command, and chunks
             // still on their way are not resent
-            abandonChunks();
-            _audio = []b;
+            _upload.stop();
             heard = result.text("heard");
             // The state first: stopping the microphone hands over what it still holds
             setState(STATE_SENDING, SHOW_WAITING);
@@ -761,7 +769,7 @@ class Conversation {
 
     //! Only when the integration answers and has heard no speech
     function onNoSpeech() as Void {
-        if (state == STATE_LISTENING && !_speech && _sent > 0) {
+        if (state == STATE_LISTENING && !_speech && _upload.sentAny()) {
             notHeard();
         }
     }
@@ -799,11 +807,18 @@ class Conversation {
             notHeard();
             return;
         }
+        if (!result.hasField("reply")) {
+            // Neither "waiting", "nothing" nor a reply: not taken for one - START tries again
+            failRequest(new Result(RESULT_ERROR, 200, null));
+            return;
+        }
         reply = result.text("reply");
+        answeredEmpty = reply.length() == 0;
         stopTicks();
         buzz(BUZZ_REPLY);
         WatchUi.requestUpdate();
-        if (result.flag("audio") && !Settings.textOnly()) {
+        // An empty reply has no voice, whatever the flag says (Home Assistant makes no speech of nothing)
+        if (result.flag("audio") && !Settings.textOnly() && reply.length() > 0) {
             setState(STATE_LOADING_VOICE, SHOW_WAITING);
             var voice = new Voice(_client, _player, _session, Settings.volume(), method(:onVoicePlaying),
                 method(:onVoiceWaiting), method(:onVoiceEnd), method(:voiceHoldLeft));
@@ -842,12 +857,40 @@ class Conversation {
             reconnect();
             return;
         }
-        done();
-        if (end == VOICE_NOT_ARRIVED || end == VOICE_CUT_OFF) {
-            buzz(BUZZ_ERROR);
-            showPopup(POPUP_VOICE_FAILED, Settings.text(end == VOICE_NOT_ARRIVED
-                ? Rez.Strings.VoiceNotArrived : Rez.Strings.VoiceCutOff), VOICE_POPUP_MS);
+        var failed = end == VOICE_NOT_ARRIVED || end == VOICE_CUT_OFF;
+        if (failed && Settings.listenAfterReply()) {
+            // "Keep listening": the failure is said first - the microphone opens after its note, not
+            // under it. The idle time runs meanwhile, so BACK on the note leaves the app as after a reply
+            setState(STATE_IDLE, SHOW_AFTER_HOLD);
+            stopTicks();
+            armIdleExit(Settings.idleExitMs());
+            showVoiceFailed(end);
+            _listenAfterNote = true;
+            waitThen(VOICE_POPUP_MS, method(:listenAfterVoiceNote));
+            return;
         }
+        done();
+        if (failed) {
+            showVoiceFailed(end);
+        }
+    }
+
+    private function showVoiceFailed(end as VoiceEnd) as Void {
+        buzz(BUZZ_ERROR);
+        showPopup(POPUP_VOICE_FAILED, Settings.text(end == VOICE_NOT_ARRIVED
+            ? Rez.Strings.VoiceNotArrived : Rez.Strings.VoiceCutOff), VOICE_POPUP_MS);
+    }
+
+    //! The note of a failed voice has been shown: "keep listening" goes on - unless BACK, START or the
+    //! menu came meanwhile
+    function listenAfterVoiceNote() as Void {
+        if (!_listenAfterNote || state != STATE_IDLE) {
+            return;
+        }
+        _listenAfterNote = false;
+        popup = "";
+        _popupUntil = 0;
+        listen();
     }
 
     //! The voice's limits, a stall and its revival (from the ticks; `now` from the caller, so the
@@ -870,8 +913,7 @@ class Conversation {
         // microphone's end, reported while it stops here, must not
         _awaitingRest = false;
         _finalPending = false;
-        abandonChunks();
-        _audio = []b;
+        _upload.stop();
         // A reply poll still open belongs to this command: its late answer must not land on the next
         abandon(_replyRequest);
         _replyRequest = null;
@@ -885,50 +927,23 @@ class Conversation {
     // --- cancel (protocol 7) -------------------------------------------------------------------
 
     private function startCancel(session as String) as Void {
-        _cancelSession = session;
-        _cancelUntil = System.getTimer() + CANCEL_CONFIRM_MS;
         showPopup(POPUP_CANCELLING, Settings.text(Rez.Strings.Cancelling), 0);
         runTicks();
-        sendCancel();
+        _cancel.start(session);
     }
 
-    //! Also after a failure, within the limit: the integration answers a repeated cancel the same way
-    function sendCancel() as Void {
-        if (_cancelUntil == 0) {
-            return;
-        }
-        abandon(_cancelRequest);
-        var request = new AnswerRequest(method(:onCancel));
-        _cancelRequest = request;
-        _client.cancel(_cancelSession, request.method(:onResult));
-    }
-
-    function onCancel(result as Result) as Void {
-        _cancelRequest = null;
-        if (_cancelUntil == 0) {
-            return;
-        }
-        if (!result.ok()) {
-            if (System.getTimer() + CANCEL_RETRY_MS < _cancelUntil) {
-                waitThen(CANCEL_RETRY_MS, method(:sendCancel));
-            } else {
-                cancelNotConfirmed();
-            }
-            return;
-        }
-        var answer = result.text("state");
-        if (answer.equals("cancelled")) {
-            endCancel();
+    //! The cancel's one answer: what the screen says, and after "too late" the command's reply
+    function onCancelAnswer(answer as CancelAnswer, heard as String) as Void {
+        if (answer == CANCEL_DONE) {
             showPopup(POPUP_CANCELLED, Settings.text(Rez.Strings.Cancelled), VOICE_POPUP_MS);
-        } else if (answer.equals("too_late")) {
+        } else if (answer == CANCEL_TOO_LATE) {
             // The agent has it: what it does happens. "Too late" first, on its own - the reply is
             // usually there already and would come in under it - then the usual "Thinking" and reply
-            endCancel();
-            heard = result.text("heard");
+            self.heard = heard;
             showPopup(POPUP_TOO_LATE, Settings.text(Rez.Strings.TooLate), VOICE_POPUP_MS);
             waitThen(VOICE_POPUP_MS, method(:afterTooLate));
         } else {
-            cancelNotConfirmed();
+            showPopup(POPUP_NOT_CONFIRMED, Settings.text(Rez.Strings.CancelNotConfirmed), VOICE_POPUP_MS);
         }
     }
 
@@ -952,27 +967,18 @@ class Conversation {
     //! The cancel is not over for the user until its answer has been read: waiting for it, or its
     //! answer on the screen (START would take it away at once)
     private function cancelShowing() as Boolean {
-        return _cancelUntil > 0 || (popup.length() > 0 && (popupKind == POPUP_CANCELLED
+        return _cancel.active() || (popup.length() > 0 && (popupKind == POPUP_CANCELLED
             || popupKind == POPUP_TOO_LATE || popupKind == POPUP_NOT_CONFIRMED));
     }
 
-    //! On every tick: no answer within CANCEL_CONFIRM_MS
+    //! On every tick: no answer within CANCEL_CONFIRM_MS, or the moment to send again after a failure
     function checkCancel(now as Number) as Void {
-        if (_cancelUntil > 0 && now >= _cancelUntil) {
-            cancelNotConfirmed();
-        }
+        _cancel.check(now);
     }
 
-    private function cancelNotConfirmed() as Void {
-        endCancel();
-        showPopup(POPUP_NOT_CONFIRMED, Settings.text(Rez.Strings.CancelNotConfirmed), VOICE_POPUP_MS);
-    }
-
-    //! The cancel is over (answered, given up, or a new command): its late answer reaches nothing
+    //! The cancel is over (a new command, pairing): its late answer reaches nothing
     private function endCancel() as Void {
-        abandon(_cancelRequest);
-        _cancelRequest = null;
-        _cancelUntil = 0;
+        _cancel.end();
     }
 
     // --- endings ------------------------------------------------------------------------------
@@ -1043,6 +1049,7 @@ class Conversation {
     //! vibrate unseen and close the app while the menu is in use (seen on the fēnix 8)
     function onCovered() as Void {
         _covered = true;
+        _listenAfterNote = false;
         if (state == STATE_LISTENING) {
             stopCommand();
             setState(STATE_IDLE, SHOW_NOW);
@@ -1078,6 +1085,7 @@ class Conversation {
             return;
         }
         _inBackground = true;
+        _listenAfterNote = false;
         if (state == STATE_PAIRING) {
             pairing.pause();
         } else if (state == STATE_LISTENING) {
@@ -1226,7 +1234,7 @@ class Conversation {
     //! voice (its limits, a stall and its revival), or a request's answer waiting (net/Deferred)
     private function fastTicksNeeded() as Boolean {
         return _animating || (popup.length() > 0 && _popupUntil > 0) || !shown.settled() || _voice != null
-            || Deferred.pending() || _cancelUntil > 0;
+            || Deferred.pending() || _cancel.active();
     }
 
     private function startTicks() as Void {
@@ -1299,6 +1307,7 @@ class Conversation {
     }
 
     private function dismissPopup() as Void {
+        _listenAfterNote = false;
         popup = "";
         _popupUntil = 0;
         updatePulse();

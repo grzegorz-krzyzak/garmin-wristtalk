@@ -188,17 +188,19 @@ class AssistView extends WatchUi.View {
         var anchor = -1;  // the latest command - it stays at the top of the conversation area
         for (var i = 0; i < c.history.size(); i++) {
             var entry = c.history[i];
-            if (entry[0] == ENTRY_DIVIDER) {
+            if (entry.kind == ENTRY_DIVIDER) {
                 items.add(Bubbles.dividerItem(Settings.text(Rez.Strings.NewConversation)));
                 continue;
             }
             anchor = items.size();
-            items.add(Bubbles.textItem(l, entry[1] as String, font, true, Bubbles.COMMAND_BUBBLE, Graphics.COLOR_WHITE));
-            if (entry[3] == true) {
+            items.add(Bubbles.textItem(l, entry.command, font, true, Bubbles.COMMAND_BUBBLE, Graphics.COLOR_WHITE));
+            if (entry.failed) {
                 // A command that failed: a short grey note, the error itself is gone with its moment
                 items.add(Bubbles.noteItem(l, Settings.text(Rez.Strings.NoReply), font));
-            } else if ((entry[2] as String).length() > 0) {
-                items.add(Bubbles.textItem(l, entry[2] as String, font, false, Bubbles.REPLY_BUBBLE,
+            } else if (entry.empty) {
+                items.add(Bubbles.noteItem(l, Settings.text(Rez.Strings.ReplyEmpty), font));
+            } else if (entry.reply.length() > 0) {
+                items.add(Bubbles.textItem(l, entry.reply, font, false, Bubbles.REPLY_BUBBLE,
                     Graphics.COLOR_WHITE));
             }
         }
@@ -220,6 +222,9 @@ class AssistView extends WatchUi.View {
             }
         } else if (c.reply.length() > 0 && s != STATE_ERROR && !taking) {
             items.add(Bubbles.textItem(l, c.reply, font, false, Bubbles.REPLY_BUBBLE, Graphics.COLOR_WHITE));
+        } else if (c.answeredEmpty && s != STATE_ERROR && !taking) {
+            // Went through, the agent said nothing
+            items.add(Bubbles.noteItem(l, Settings.text(Rez.Strings.ReplyEmpty), font));
         }
         // Bubbles scroll under the line
         drawHeaderLine(dc);

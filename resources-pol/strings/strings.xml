@@ -53,6 +53,7 @@
     <string id="StartToRetry">Naciśnij START, aby spróbować ponownie</string>
     <string id="ReopenToRetry">Zamknij WristTalk i otwórz ponownie</string>
     <string id="NoReply">Bez odpowiedzi</string>
+    <string id="ReplyEmpty">Gotowe</string>
     <string id="HelpTitle">Pomoc</string>
     <string id="ComplicationTextTitle">Tekst na tarczy</string>
     <string id="ComplicationTextPrompt">Pokazywany obok ikony WristTalk na tarczy zegarka (Face It i niektóre tarcze Connect IQ). Do 12 znaków; puste pole - sama ikona.</string>

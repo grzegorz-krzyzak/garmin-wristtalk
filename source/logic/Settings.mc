@@ -10,7 +10,7 @@ module Settings {
 
     //! The same as the version in manifest.xml (tools/build.sh release checks it): shown in the menu and
     //! sent to Home Assistant, whose watch card shows it
-    const APP_VERSION = "1.7.3";
+    const APP_VERSION = "1.7.4";
 
     function number(key as String, fallback as Number) as Number {
         var value = Application.Properties.getValue(key);
@@ -53,9 +53,11 @@ module Settings {
         Application.Properties.setValue("replyMode", on ? 1 : 0);
     }
 
+    //! The reply's volume for the player (0-100): Quiet, Medium, Loud - Medium at 60 was too quiet on the
+    //! fēnix 8; Loud stays at 95, as heard since 1.6 - a margin below the player's full, where a speaker may distort
     function volume() as Number {
         var level = number("volume", 1);
-        return level == 0 ? 30 : (level == 2 ? 95 : 60);
+        return level == 0 ? 40 : (level == 2 ? 95 : 70);
     }
 
     // The shortest idle time of the setting: with less, "Exit?" would be up longer than the quiet before
@@ -149,7 +151,7 @@ module Settings {
             if (stored instanceof String) {
                 id = stored;
             } else {
-                id = System.getTimer().format("%x") + Math.rand().format("%x");
+                id = Ids.random();
                 Application.Storage.setValue("fallbackId", id);
             }
         }

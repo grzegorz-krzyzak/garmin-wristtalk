@@ -21,6 +21,8 @@ enum ResultKind {
     RESULT_SERVER,            // other 5xx
     RESULT_NO_PHONE,          // Bluetooth to the phone
     RESULT_TIMEOUT,
+    RESULT_LOST,              // lost on the way through the phone (its queue full, the connection dropped):
+                              // the same request may go through again
     RESULT_HTTPS,             // -1001: the address must be https://
     RESULT_NO_ADDRESS,        // nothing set in the Connect IQ app
     RESULT_ERROR
@@ -46,6 +48,11 @@ class Result {
     function text(key as String) as String {
         var value = data instanceof Dictionary ? (data as Dictionary)[key] : null;
         return value instanceof String ? value : "";
+    }
+
+    //! Whether a JSON reply has the field at all
+    function hasField(key as String) as Boolean {
+        return data instanceof Dictionary && (data as Dictionary).hasKey(key);
     }
 
     function flag(key as String) as Boolean {
@@ -93,9 +100,11 @@ class HaClient {
         jsonPost("repair", {} as Dictionary<Object, Object>, Settings.key(), done, true);
     }
 
-    //! A chunk of the command at its byte offset; textOnly matters on the first chunk, final = START
+    //! A chunk of the command at its byte offset; textOnly matters on the first chunk, final = START.
+    //! `wanted`: asked before a timeout is sent again - a chunk its command gave up goes no more (null:
+    //! always wanted)
     function sendChunk(session as String, offset as Number, audio as ByteArray, textOnly as Boolean,
-            final as Boolean, done as Method(result as Result) as Void) as Void {
+            final as Boolean, done as Method(result as Result) as Void, wanted as (Method() as Boolean) or Null) as Void {
         var headers = buildHeaders(Settings.key());
         headers["Content-Type"] = "application/octet-stream";
         if (textOnly) {
@@ -110,13 +119,19 @@ class HaClient {
             :headers => headers,
             :body => audio,
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
-        }, answer, null, true);
+        }, answer, null, true, wanted);
+    }
+
+    //! Closing the app: the requests still on their way are dropped - none answers into an app that
+    //! has stopped, none goes again after a timeout
+    function cancelAll() as Void {
+        Communications.cancelAllRequests();
     }
 
     //! START: an empty chunk at offset 0 starts the command in Home Assistant before the microphone's
     //! first audio; the first real chunk comes at offset 0 as well (the integration takes both)
     function startCommand(session as String, textOnly as Boolean, done as Method(result as Result) as Void) as Void {
-        sendChunk(session, 0, []b, textOnly, false, done);
+        sendChunk(session, 0, []b, textOnly, false, done, null);
     }
 
     //! The watch's cancel of a command (protocol 7, BACK): `cancelled` - nothing of it runs; `too_late` -
@@ -141,7 +156,7 @@ class HaClient {
             :method => Communications.HTTP_REQUEST_METHOD_GET,
             :headers => headers,
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_OCTET_STREAM
-        }, answer, null, true);
+        }, answer, null, true, null);
     }
 
     // --- plumbing ---
@@ -174,7 +189,7 @@ class HaClient {
             :method => Communications.HTTP_REQUEST_METHOD_POST,
             :headers => headers,
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
-        }, answer, {} as Dictionary<Object, Object>, true);
+        }, answer, {} as Dictionary<Object, Object>, true, null);
     }
 
     private function jsonPost(path as String, body as Dictionary<Object, Object>, key as String?,
@@ -185,13 +200,13 @@ class HaClient {
             :method => Communications.HTTP_REQUEST_METHOD_POST,
             :headers => headers,
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
-        }, done, body, repeatable);
+        }, done, body, repeatable, null);
     }
 
     //! repeatable: the same request may arrive twice (a chunk at its offset, a poll, the audio) - it
-    //! is sent once more after a timeout
+    //! is sent once more after a timeout, while `wanted` (if given) says so
     private function request(path as String, options as Dictionary, done as Method(result as Result) as Void,
-            params as Dictionary<Object, Object>?, repeatable as Boolean) as Void {
+            params as Dictionary<Object, Object>?, repeatable as Boolean, wanted as (Method() as Boolean) or Null) as Void {
         var base = Settings.houseUrl();
         if (base.length() == 0) {
             done.invoke(new Result(RESULT_NO_ADDRESS, 0, null));
@@ -208,6 +223,7 @@ class HaClient {
         // callback crashed the app with "Not Enough Arguments")
         var pending = new PendingRequest(base + API + path, params, options, done, repeatable ? 1 : 0);
         pending.transport = transport;
+        pending.wanted = wanted;
         pending.send();
     }
 
@@ -237,6 +253,22 @@ class HaClient {
             case Communications.BLE_SERVER_TIMEOUT:
             case Communications.BLE_NO_DATA:
                 return RESULT_NO_PHONE;
+            // The request itself is wrong, or what came back cannot be taken - sending it again gives
+            // the same: an error at once
+            case Communications.BLE_REQUEST_TOO_LARGE:
+            case Communications.INVALID_HTTP_HEADER_FIELDS_IN_REQUEST:
+            case Communications.INVALID_HTTP_BODY_IN_REQUEST:
+            case Communications.INVALID_HTTP_METHOD_IN_REQUEST:
+            case Communications.NETWORK_RESPONSE_TOO_LARGE:
+            case Communications.STORAGE_FULL:
+            case Communications.UNSUPPORTED_CONTENT_TYPE_IN_RESPONSE:
+            case Communications.REQUEST_CANCELLED:
+                return RESULT_ERROR;
+        }
+        // Any other code of the phone's path (negative, or 0) may pass on another try; a status from Home
+        // Assistant without its own meaning above is its answer - a 4xx again would be the same
+        if (code <= 0) {
+            return RESULT_LOST;
         }
         return code >= 500 ? RESULT_SERVER : RESULT_ERROR;
     }
@@ -255,6 +287,8 @@ class PendingRequest {
     private var _sending as Boolean = false;
     private var _code as Number = 0;
     private var _data as Dictionary or String or ByteArray or Null = null;
+    //! Asked before a timeout is sent again: false - the request's owner gave it up (null: always wanted)
+    var wanted as (Method() as Boolean) or Null = null;
     //! The unit tests' phone; null - Connect IQ's own
     var transport as Method(url as String, params as Dictionary<Object, Object>?, options as Dictionary,
         callback as Method(code as Number, data as Dictionary or String or ByteArray or Null) as Void) as Void or Null = null;
@@ -302,7 +336,7 @@ class PendingRequest {
     }
 
     private function handle(code as Number, data as Dictionary or String or ByteArray or Null) as Void {
-        if (shouldRetry(code, _retries)) {
+        if (shouldRetry(code, _retries) && (wanted == null || (wanted as Method() as Boolean).invoke())) {
             _retries--;
             send();
             return;

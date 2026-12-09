@@ -93,26 +93,6 @@ function noConfirmationInTimeSaysSo(logger as Test.Logger) as Boolean {
 }
 
 (:test)
-function aCancelFailingAtOnceIsSentAgain(logger as Test.Logger) as Boolean {
-    var t = ConversationTests.setUp(true);
-    var c = t[0] as Conversation;
-    var client = t[1] as FakeClient;
-    ConversationTests.open(c, client);
-    c.onAudioData([1]b);
-    c.onBack();
-    var asked = client.calls.size();
-    client.answerLast(RESULT_ERROR, -101, null);
-    Test.assertEqual(c.popup, Settings.text(Rez.Strings.Cancelling));
-    c.sendCancel();  // what the wait after a failure calls
-    Test.assertEqual(client.calls.size(), asked + 1);
-    Test.assertEqual(client.last(), "cancel");
-    client.answerLast(RESULT_OK, 200, { "state" => "cancelled" });
-    Test.assertEqual(c.popup, Settings.text(Rez.Strings.Cancelled));
-    ConversationTests.tearDown(c);
-    return true;
-}
-
-(:test)
 function anUnknownCancelAnswerIsNotAConfirmation(logger as Test.Logger) as Boolean {
     var t = ConversationTests.setUp(true);
     var c = t[0] as Conversation;
@@ -238,5 +218,81 @@ function aNewPairingEndsThePendingCancel(logger as Test.Logger) as Boolean {
     Test.assert(!c.popup.equals(Settings.text(Rez.Strings.CancelNotConfirmed)));
     Test.assertEqual(c.state, STATE_PAIRING);
     ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aFailedCancelIsSentAgainFromTheTicks(logger as Test.Logger) as Boolean {
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    c.onBack();
+    var asked = client.calls.size();
+    var now = System.getTimer();
+    client.answerLast(RESULT_ERROR, -101, null);
+    // Not before its moment - and no timer: the ticks send it
+    c.checkCancel(now + Conversation.CANCEL_RETRY_MS - 100);
+    Test.assertEqual(client.calls.size(), asked);
+    c.checkCancel(now + Conversation.CANCEL_RETRY_MS + 100);
+    Test.assertEqual(client.calls.size(), asked + 1);
+    Test.assertEqual(client.last(), "cancel");
+    client.answerLast(RESULT_OK, 200, { "state" => "cancelled" });
+    Test.assertEqual(c.popup, Settings.text(Rez.Strings.Cancelled));
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+//! The class alone: one answer per cancel, through the callback
+(:test)
+class CancelAnswers {
+
+    var answers as Array<CancelAnswer> = [] as Array<CancelAnswer>;
+    var heard as String = "";
+
+    function initialize() {
+    }
+
+    function onAnswer(answer as CancelAnswer, said as String) as Void {
+        answers.add(answer);
+        heard = said;
+    }
+}
+
+(:test)
+function theCancelGivesOneAnswerAndNothingAfterItsEnd(logger as Test.Logger) as Boolean {
+    var client = new FakeClient();
+    var got = new CancelAnswers();
+    var cancel = new Cancel(client, 4000, 500, got.method(:onAnswer));
+    cancel.start("s1");
+    Test.assert(cancel.active());
+    Test.assertEqual(client.last(), "cancel");
+    client.answerLast(RESULT_OK, 200, { "state" => "too_late", "heard" => "Open the gate" });
+    Test.assertEqual(got.answers.size(), 1);
+    Test.assertEqual(got.answers[0], CANCEL_TOO_LATE);
+    Test.assertEqual(got.heard, "Open the gate");
+    Test.assert(!cancel.active());
+    // Ended before its answer: the late answer reaches nothing, the deadline neither
+    cancel.start("s2");
+    cancel.end();
+    client.answerLast(RESULT_OK, 200, { "state" => "cancelled" });
+    cancel.check(System.getTimer() + 5000);
+    Test.assertEqual(got.answers.size(), 1);
+    return true;
+}
+
+(:test)
+function theCancelIsNotConfirmedAfterItsDeadlineWhileWaitingToRetry(logger as Test.Logger) as Boolean {
+    var client = new FakeClient();
+    var got = new CancelAnswers();
+    var cancel = new Cancel(client, 4000, 500, got.method(:onAnswer));
+    var now = System.getTimer();
+    cancel.start("s1");
+    client.answerLast(RESULT_ERROR, -101, null);
+    Test.assertEqual(got.answers.size(), 0);
+    cancel.check(now + 4100);
+    Test.assertEqual(got.answers.size(), 1);
+    Test.assertEqual(got.answers[0], CANCEL_NOT_CONFIRMED);
     return true;
 }

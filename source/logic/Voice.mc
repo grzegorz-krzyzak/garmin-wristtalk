@@ -145,6 +145,9 @@ class Voice {
             _lastBytesAt = now;
             if (playing) {
                 _player.add(piece);
+                if (_over) {
+                    return;  // the player refused it: the voice has ended
+                }
                 if (_pages.ended) {
                     _player.finish();
                 }
@@ -297,9 +300,12 @@ class Voice {
             return;
         }
         if (!whole) {
-            for (var i = 1; i < _pages.pieceCount(); i++) {
+            for (var i = 1; i < _pages.pieceCount() && !_over; i++) {
                 _player.add(_pages.piece(i));
             }
+        }
+        if (_over) {
+            return;  // the player refused a piece: the voice has ended (cut off) - it is not playing
         }
         playing = true;
         _playStartAt = System.getTimer();
