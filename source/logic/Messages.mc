@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Lang;
 
 //! Plain words for a request that failed (the code only in the text where it helps support)

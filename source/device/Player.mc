@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Audio;
 import Toybox.Lang;
 import Toybox.System;
@@ -46,6 +47,7 @@ class Player {
         } catch (e) {
             _playing = false;
             _source = null;
+            release();
             return false;
         }
         return true;
@@ -162,8 +164,12 @@ class Player {
         Audio.Output.play(source, 0);
     }
 
-    function onSourceError() as Void {
-        end(false);
+    //! The stream failed (its own error, or handing it data threw): the sound stops, the voice ends as failed -
+    //! the current stream only: a replaced one's late error must not stop the stream after it
+    function onSourceError(source as VoiceSource) as Void {
+        if (source == _source) {
+            failed();
+        }
     }
 
     function onState(state as Audio.Output.PlaybackState) as Void {
@@ -194,7 +200,11 @@ class Player {
     //! handler go
     private function release() as Void {
         _onDone = null;
-        Audio.Output.registerStateChangeHandler(null);
+        try {
+            Audio.Output.registerStateChangeHandler(null);
+        } catch (e) {
+            // the audio system already refusing: nothing more to let go
+        }
     }
 }
 
@@ -215,9 +225,9 @@ class VoiceSource extends Audio.Output.StreamingAudioSource {
     private var _index as Number = 0;          // the piece being handed over
     private var _taken as Number = 0;          // of that piece, handed to the player already
     private var _ended as Boolean = false;
-    private var _onError as Method() as Void;
+    private var _onError as Method(source as VoiceSource) as Void;
 
-    function initialize(buffer as Number, onError as Method() as Void) {
+    function initialize(buffer as Number, onError as Method(source as VoiceSource) as Void) {
         StreamingAudioSource.initialize({ :format => FORMAT, :bufferSize => buffer });
         _onError = onError;
     }
@@ -236,12 +246,17 @@ class VoiceSource extends Audio.Output.StreamingAudioSource {
         hand(getBufferSize());
     }
 
+    //! Called by the system, not the app: a refusal here would reach no catch of ours - the stream's error then
     function onReadyForData(freeSpace as Number) as Void {
-        hand(freeSpace);
+        try {
+            hand(freeSpace);
+        } catch (e) {
+            _onError.invoke(self);
+        }
     }
 
     function onError(error as Audio.Output.Error) as Void {
-        _onError.invoke();
+        _onError.invoke(self);
     }
 
     //! As much as the player takes - only that much is copied, not the rest each time (a large

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Communications;
 import Toybox.Lang;
 import Toybox.System;
@@ -130,8 +131,9 @@ class HaClient {
 
     //! START: an empty chunk at offset 0 starts the command in Home Assistant before the microphone's
     //! first audio; the first real chunk comes at offset 0 as well (the integration takes both)
-    function startCommand(session as String, textOnly as Boolean, done as Method(result as Result) as Void) as Void {
-        sendChunk(session, 0, []b, textOnly, false, done, null);
+    function startCommand(session as String, textOnly as Boolean, done as Method(result as Result) as Void,
+            wanted as (Method() as Boolean) or Null) as Void {
+        sendChunk(session, 0, []b, textOnly, false, done, wanted);
     }
 
     //! The watch's cancel of a command (protocol 7, BACK): `cancelled` - nothing of it runs; `too_late` -

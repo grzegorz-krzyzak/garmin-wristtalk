@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Lang;
 
 //! One request whose answer goes to one callback, unless the request was abandoned meanwhile - a
@@ -10,6 +11,11 @@ class AnswerRequest {
 
     function initialize(onResult as Method(result as Result) as Void) {
         _onResult = onResult;
+    }
+
+    //! Still wanted: the connection asks before it sends a timed-out request again
+    function wanted() as Boolean {
+        return !abandoned;
     }
 
     function onResult(result as Result) as Void {

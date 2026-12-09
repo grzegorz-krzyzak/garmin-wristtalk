@@ -21,7 +21,6 @@
     <string id="Idle120">2 min</string>
     <string id="StatusConnecting">Łączę…</string>
     <string id="PressStartToSpeak">Naciśnij START, aby powiedzieć komendę</string>
-    <string id="StatusListening">Słucham…</string>
     <string id="StatusRecognizing">Rozpoznaję…</string>
     <string id="StatusThinking">Myślę…</string>
     <string id="StatusLoadingVoice">Pobieram głos…</string>

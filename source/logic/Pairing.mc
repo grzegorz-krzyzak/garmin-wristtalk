@@ -1,6 +1,16 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Lang;
 import Toybox.Timer;
 import Toybox.WatchUi;
+
+//! The pairing's notice while there is no code
+enum PairNotice {
+    PAIR_NOTICE_NONE,
+    PAIR_NOTICE_NO_ADDRESS,     // no house address in the Connect IQ app
+    PAIR_NOTICE_OPEN_IN_HA,     // open "Add watch" in Home Assistant
+    PAIR_NOTICE_GAVE_UP,        // asked long enough: START starts again
+    PAIR_NOTICE_ERROR           // a failed request, in plain words
+}
 
 //! Pairing with the house: the code to compare in Home Assistant, polling for the key. Runs only
 //! while the app has no key; the conversation starts it and is told when the key is there.
@@ -16,7 +26,9 @@ class Pairing {
 
     //! The six digits to compare in Home Assistant; "" until Home Assistant gives them
     var code as String = "";
-    //! What to do, while there is no code (no address, open "Add watch", a connection error)
+    //! What to do, while there is no code (no address, open "Add watch", a connection error): its kind -
+    //! what the screen and the logic tell apart - and its text
+    var noticeKind as PairNotice = PAIR_NOTICE_NONE;
     var notice as String = "";
 
     private var _client as HaClient;
@@ -30,6 +42,9 @@ class Pairing {
     private var _url as String = "";         // the address this pairing asks
     private var _since as Number = 0;        // 0: not started; then when this pairing began
     private var _confirmTries as Number = 0;
+    // The confirming ping on its way: given up when the app closes (not when it goes away - Home Assistant
+    // stores the watch only on it), so it is not sent again
+    private var _confirmRequest as AnswerRequest?;
     private var _onGaveUp as Method() as Void;
 
     //! timer: the conversation's wait timer - pairing and a command never wait at the same time,
@@ -63,7 +78,7 @@ class Pairing {
         _pairId = "";
         _url = Settings.houseUrl();
         if (Settings.houseUrl().length() == 0) {
-            notice = Settings.text(Rez.Strings.PairNoAddress);
+            setNotice(PAIR_NOTICE_NO_ADDRESS, Settings.text(Rez.Strings.PairNoAddress));
             WatchUi.requestUpdate();
             return;
         }
@@ -73,15 +88,15 @@ class Pairing {
         if (kept != null) {
             _pairId = kept[0];
             code = kept[1];
-            notice = "";
+            clearNotice();
             poll();
             WatchUi.requestUpdate();
             return;
         }
         // What to do shows from the first moment - no passing "connecting" state that flashes by;
         // "set the address" is stale once there is one
-        if (notice.length() == 0 || notice.equals(Settings.text(Rez.Strings.PairNoAddress))) {
-            notice = Settings.text(Rez.Strings.PairOpenInHa);
+        if (noticeKind == PAIR_NOTICE_NONE || noticeKind == PAIR_NOTICE_NO_ADDRESS) {
+            setNotice(PAIR_NOTICE_OPEN_IN_HA, Settings.text(Rez.Strings.PairOpenInHa));
         }
         send(method(:onPair));
         _client.pair(Settings.watchInfo(), (_request as AnswerRequest).method(:onResult));
@@ -117,12 +132,21 @@ class Pairing {
         }
     }
 
+    function setNotice(kind as PairNotice, text as String) as Void {
+        noticeKind = kind;
+        notice = text;
+    }
+
+    function clearNotice() as Void {
+        setNotice(PAIR_NOTICE_NONE, "");
+    }
+
     //! Asked long enough: stopped, with a note; START starts it again
     private function giveUp() as Void {
         stop();
         code = "";
         _pairId = "";
-        notice = Settings.text(Rez.Strings.PairGaveUp);
+        setNotice(PAIR_NOTICE_GAVE_UP, Settings.text(Rez.Strings.PairGaveUp));
         _onGaveUp.invoke();
         WatchUi.requestUpdate();
     }
@@ -130,6 +154,10 @@ class Pairing {
     //! The app went to the background: nothing asks the house until it is back (resume)
     function pause() as Void {
         abandon();
+        if (_confirmRequest != null) {
+            (_confirmRequest as AnswerRequest).abandoned = true;
+            _confirmRequest = null;
+        }
         _active = false;
         _timer.stop();
     }
@@ -156,12 +184,15 @@ class Pairing {
         if (result.ok()) {
             _pairId = result.text("pair_id");
             code = result.text("code");
-            notice = "";
+            clearNotice();
             Settings.setPairingInProgress(_pairId, code);
             _timer.start(method(:poll), POLL_MS, false);
         } else {
-            notice = result.kind == RESULT_PAIRING_CLOSED || result.kind == RESULT_BUSY
-                ? Settings.text(Rez.Strings.PairOpenInHa) : Messages.describe(result);
+            if (result.kind == RESULT_PAIRING_CLOSED || result.kind == RESULT_BUSY) {
+                setNotice(PAIR_NOTICE_OPEN_IN_HA, Settings.text(Rez.Strings.PairOpenInHa));
+            } else {
+                setNotice(PAIR_NOTICE_ERROR, Messages.describe(result));
+            }
             // Not worth asking again when something is to be done elsewhere (an update, https):
             // the note says what, START asks again
             if (Messages.retryHelps(result)) {
@@ -201,13 +232,13 @@ class Pairing {
             // The proof for Home Assistant: a request signed with the new key - it stores the watch
             // only then; sent again when lost on the way
             _confirmTries = 1;
-            _client.ping(method(:onKeyConfirmed));
+            confirm();
             code = "";
-            notice = "";
+            clearNotice();
             stop();
             _onPaired.invoke();
         } else if (!result.ok() && !Messages.retryHelps(result)) {
-            notice = Messages.describe(result);
+            setNotice(PAIR_NOTICE_ERROR, Messages.describe(result));
             stop();
         } else if (result.ok() || !ended(result)) {
             // Pending, or the connection failed for a moment: the code stays on screen - Home
@@ -223,10 +254,17 @@ class Pairing {
 
     //! Home Assistant stores the watch once this arrives: lost on the way, it is sent again a few
     //! times; refused (401), the next command finds out and pairing starts again
+    private function confirm() as Void {
+        var request = new AnswerRequest(method(:onKeyConfirmed));
+        _confirmRequest = request;
+        _client.ping(request.method(:onResult));
+    }
+
     function onKeyConfirmed(result as Result) as Void {
+        _confirmRequest = null;
         if (!result.ok() && result.kind != RESULT_UNAUTHORIZED && _confirmTries < CONFIRM_TRIES) {
             _confirmTries++;
-            _client.ping(method(:onKeyConfirmed));
+            confirm();
         }
     }
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
@@ -79,7 +80,7 @@ class AssistView extends WatchUi.View {
             dc.drawText(cx, l.pairCodeY, Graphics.FONT_NUMBER_MEDIUM, code.substring(0, 3) + " " + code.substring(3, 6),
                 Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
             drawLines(dc, Settings.text(Rez.Strings.PairConfirmInHa), font, l.pairConfirmY, Graphics.COLOR_LT_GRAY);
-        } else if (notice.equals(Settings.text(Rez.Strings.PairOpenInHa))) {
+        } else if (_c.pairing.noticeKind == PAIR_NOTICE_OPEN_IN_HA) {
             // A short main line and a smaller hint where to find it, like pairing a TV
             var main = Graphics.fitTextToArea(notice, Graphics.FONT_TINY, l.textWide, l.noticeTall, true);
             if (main != null) {
@@ -272,12 +273,14 @@ class AssistView extends WatchUi.View {
         var r = l.markRadius;
         var text = Graphics.fitTextToArea(message, font, l.noticeWide, l.noticeTall, true);
         var small = hint.length() > 0 ? Graphics.fitTextToArea(hint, font, l.noticeHintWide, l.noticeTall, true) : null;
+        var textLines = text != null ? Bubbles.split(text).size() : 0;
+        var smallLines = small != null ? Bubbles.split(small).size() : 0;
         var block = 2 * r + l.markGap;
         if (text != null) {
-            block += Bubbles.split(text).size() * l.lineHeight;
+            block += textLines * l.lineHeight;
         }
         if (small != null) {
-            block += l.hintGap + Bubbles.split(small).size() * l.lineHeight;
+            block += l.hintGap + smallLines * l.lineHeight;
         }
         // The block's top: whole pixels, so its centre is the area's (to half a pixel)
         var y = l.contentTop + (l.contentBottom - l.contentTop - block) / 2;
@@ -286,7 +289,7 @@ class AssistView extends WatchUi.View {
         if (text != null) {
             dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx, y, font, text, Graphics.TEXT_JUSTIFY_CENTER);
-            y += Bubbles.split(text).size() * l.lineHeight + l.hintGap;
+            y += textLines * l.lineHeight + l.hintGap;
         }
         if (small != null) {
             dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);

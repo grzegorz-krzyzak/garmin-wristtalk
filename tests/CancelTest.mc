@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Lang;
 import Toybox.System;
 import Toybox.Test;
@@ -294,5 +295,73 @@ function theCancelIsNotConfirmedAfterItsDeadlineWhileWaitingToRetry(logger as Te
     cancel.check(now + 4100);
     Test.assertEqual(got.answers.size(), 1);
     Test.assertEqual(got.answers[0], CANCEL_NOT_CONFIRMED);
+    return true;
+}
+
+(:test)
+function anEndedCancelsLateAnswerDoesNotAnswerTheNextOne(logger as Test.Logger) as Boolean {
+    // A cancel ended, then another started: the first one's late answer must not count as the second's.
+    // Guarded twice - send() gives up the request before it, end() too - so taking away either one alone passes
+    var client = new FakeClient();
+    var got = new CancelAnswers();
+    var cancel = new Cancel(client, 4000, 500, got.method(:onAnswer));
+    cancel.start("s1");
+    cancel.end();
+    cancel.start("s2");
+    client.answer(RESULT_OK, 200, { "state" => "cancelled" });  // s1's, the oldest on its way
+    Test.assertEqual(got.answers.size(), 0);
+    Test.assert(cancel.active());
+    return true;
+}
+
+(:test)
+function closingRightAfterStartSendsItsFinalAtOnce(logger as Test.Logger) as Boolean {
+    // START, then the app closes while "final" waits for the microphone's rest: START means "run it" - the
+    // "final" goes at once with what is there, and nothing drops it on the way out
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    var recorder = t[2] as FakeRecorder;
+    recorder.reportsDone = false;  // the rest has not come yet
+    ConversationTests.open(c, client);
+    c.onAudioData([1, 2]b);
+    client.answerLast(RESULT_OK, 200, { "state" => "listening" });
+    c.onSelect();
+    Test.assertEqual(c.state, STATE_RECOGNIZING);
+    Test.assertEqual(client.finals, 0);
+    c.shutdown();
+    Test.assertEqual(client.finals, 1);
+    Test.assert(client.calls.indexOf("cancelAll") < 0);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function pairingAgainTakesAwayANoteUnderIt(logger as Test.Logger) as Boolean {
+    // "Cancelling…" (no expiry) and "nothing heard" (until START or BACK) are not drawn under the pairing
+    // screen - left there, the first BACK on it would only take one away, unseen
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    c.onBack();
+    Test.assertEqual(c.popup, Settings.text(Rez.Strings.Cancelling));
+    Settings.clearKey();
+    c.onSettingsChanged();
+    Test.assertEqual(c.state, STATE_PAIRING);
+    Test.assertEqual(c.popup, "");
+    ConversationTests.tearDown(c);
+    t = ConversationTests.setUp(true);
+    c = t[0] as Conversation;
+    client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    client.answerLast(RESULT_OK, 200, { "state" => "nothing" });
+    Test.assertEqual(c.popup, Settings.text(Rez.Strings.NotHeard));
+    Settings.clearKey();
+    c.onSettingsChanged();
+    Test.assertEqual(c.popup, "");
+    ConversationTests.tearDown(c);
     return true;
 }

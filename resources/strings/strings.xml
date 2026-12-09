@@ -21,7 +21,6 @@
     <string id="Idle120">2 min</string>
     <string id="StatusConnecting">Connecting…</string>
     <string id="PressStartToSpeak">Press START to speak</string>
-    <string id="StatusListening">Listening…</string>
     <string id="StatusRecognizing">Recognising…</string>
     <string id="StatusThinking">Thinking…</string>
     <string id="StatusLoadingVoice">Loading voice…</string>

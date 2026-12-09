@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Communications;
 import Toybox.Lang;
 import Toybox.System;
@@ -202,5 +203,33 @@ function lostOnTheWayIsToldApartFromARefusal(logger as Test.Logger) as Boolean {
     Test.assertEqual(HaClient.classify(Communications.NETWORK_REQUEST_TIMED_OUT, null), RESULT_TIMEOUT);
     Test.assertEqual(HaClient.classify(Communications.BLE_CONNECTION_UNAVAILABLE, null), RESULT_NO_PHONE);
     Test.assertEqual(HaClient.classify(Communications.SECURE_CONNECTION_REQUIRED, null), RESULT_HTTPS);
+    return true;
+}
+
+(:test)
+function closingGivesUpTheReplyPollAndTheCancel(logger as Test.Logger) as Boolean {
+    // The reply poll on its way when the app closes: its late answer changes nothing
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    client.answerLast(RESULT_OK, 200, { "state" => "heard", "heard" => "a" });
+    c.shutdown();
+    client.answerLast(RESULT_OK, 200, { "reply" => "b", "audio" => false });
+    Test.assertEqual(c.reply, "");
+    ConversationTests.tearDown(c);
+    // The cancel on its way: its late answer says nothing
+    t = ConversationTests.setUp(true);
+    c = t[0] as Conversation;
+    client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    c.onBack();
+    var popup = c.popup;
+    c.shutdown();
+    client.answerLast(RESULT_OK, 200, { "state" => "cancelled" });
+    Test.assertEqual(c.popup, popup);
+    ConversationTests.tearDown(c);
     return true;
 }

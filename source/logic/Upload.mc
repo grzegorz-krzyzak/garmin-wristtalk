@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Lang;
 
 //! The command's audio on its way to Home Assistant: what the microphone gave, how much of it went,

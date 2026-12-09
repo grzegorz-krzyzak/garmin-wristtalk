@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Lang;
 import Toybox.System;
 
@@ -296,7 +297,8 @@ class Voice {
         var whole = _pages.ended || _cut;
         _whole = whole;
         if (!_player.start(whole ? _pages.bytes(0) : _pages.piece(0), _volume, whole, method(:onPlayed))) {
-            finish(VOICE_DONE);  // no speaker: the reply text is on screen
+            // No speaker: the reply text is on screen; a speaker whose player would not start: no voice came
+            finish(Capabilities.hasSpeaker() ? VOICE_NOT_ARRIVED : VOICE_DONE);
             return;
         }
         if (!whole) {
@@ -305,7 +307,7 @@ class Voice {
             }
         }
         if (_over) {
-            return;  // the player refused a piece: the voice has ended (cut off) - it is not playing
+            return;  // the player refused a piece: the voice has ended (did not arrive) - it is not playing
         }
         playing = true;
         _playStartAt = System.getTimer();
@@ -327,7 +329,13 @@ class Voice {
     }
 
     function onPlayed(ok as Boolean) as Void {
-        if (!_over) {
+        if (_over) {
+            return;
+        }
+        if (!ok && !playing) {
+            // The player refused it before anything played: nothing of the voice was heard
+            finish(VOICE_NOT_ARRIVED);
+        } else {
             finish(ok && _pages.ended && !_cut ? VOICE_DONE : VOICE_CUT_OFF);
         }
     }

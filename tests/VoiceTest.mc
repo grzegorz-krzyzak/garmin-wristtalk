@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Application;
 import Toybox.Lang;
 import Toybox.System;
@@ -620,12 +621,12 @@ function aVoiceThePlayerRefusesAtItsStartEndsThere(logger as Test.Logger) as Boo
     var c = new Conversation(client, t[2] as FakeRecorder, new RefusingPlayer());
     VoiceTests.toVoice(c, client);
     // Two pieces before the voice starts: the player refuses the second one handed over at the start -
-    // the voice is over, cut off, and the screen does not say "Replying"
+    // the voice is over before anything played: "did not arrive" (not "cut off"), and not "Replying"
     client.answer(RESULT_OK, 200, VoiceTests.pages(0, [0, 0, 1000] as Array<Number>, false));
     client.answer(RESULT_OK, 200, VoiceTests.pages(3, [2000, 3000, 4000] as Array<Number>, false));
     c.checkVoice(System.getTimer() + 5000);
     Test.assert(c.state != STATE_PLAYING);
-    Test.assertEqual(c.popup, Settings.text(Rez.Strings.VoiceCutOff));
+    Test.assertEqual(c.popup, Settings.text(Rez.Strings.VoiceNotArrived));
     ConversationTests.tearDown(c);
     return true;
 }
@@ -671,6 +672,34 @@ function theMenuOnAFailedVoicesNoteStopsKeepListening(logger as Test.Logger) as 
     c.onUncovered();
     c.listenAfterVoiceNote();
     Test.assert(c.state != STATE_LISTENING);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+//! A player the watch will not start (a call threw at the start)
+(:test)
+class NotStartingPlayer extends FakePlayer {
+
+    function initialize() {
+        FakePlayer.initialize();
+    }
+
+    function start(data as ByteArray, volume as Number, whole as Boolean,
+            onDone as Method(ok as Boolean) as Void) as Boolean {
+        return false;
+    }
+}
+
+(:test)
+function aPlayerThatWillNotStartSaysTheVoiceDidNotArrive(logger as Test.Logger) as Boolean {
+    // With a speaker, a player that does not start is a voice that did not arrive - not "no speaker", silently
+    var t = ConversationTests.setUp(true);
+    var client = t[1] as FakeClient;
+    var c = new Conversation(client, t[2] as FakeRecorder, new NotStartingPlayer());
+    VoiceTests.toVoice(c, client);
+    client.answer(RESULT_OK, 200, VoiceTests.pages(0, [0, 0, 1000, 2000, 3000] as Array<Number>, false));
+    c.checkVoice(System.getTimer() + 5000);
+    Test.assertEqual(c.popup, Settings.text(Rez.Strings.VoiceNotArrived));
     ConversationTests.tearDown(c);
     return true;
 }

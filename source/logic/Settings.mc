@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Application;
 import Toybox.Lang;
 import Toybox.Math;
@@ -10,7 +11,7 @@ module Settings {
 
     //! The same as the version in manifest.xml (tools/build.sh release checks it): shown in the menu and
     //! sent to Home Assistant, whose watch card shows it
-    const APP_VERSION = "1.7.4";
+    const APP_VERSION = "1.7.5";
 
     function number(key as String, fallback as Number) as Number {
         var value = Application.Properties.getValue(key);
@@ -93,8 +94,17 @@ module Settings {
         return value.length() > COMPLICATION_TEXT_MAX ? value.substring(0, COMPLICATION_TEXT_MAX) as String : value;
     }
 
+    // Texts loaded once and kept: the view draws them every frame, and loading a resource each time cost
+    // more than keeping it. Bounded by the app's own strings (about 80, a few kB at most)
+    var _texts as Dictionary<ResourceId, String> = {} as Dictionary<ResourceId, String>;
+
     function text(id as ResourceId) as String {
-        return WatchUi.loadResource(id) as String;
+        var text = _texts[id];
+        if (text == null) {
+            text = WatchUi.loadResource(id) as String;
+            _texts[id] = text;
+        }
+        return text;
     }
 
     // --- pairing ---

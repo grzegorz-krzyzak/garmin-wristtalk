@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Lang;
 
 //! Release build: no default house address - it comes from Garmin Connect only

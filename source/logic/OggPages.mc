@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Lang;
 
 //! The reply's voice as it comes, in Ogg pages: how much speech is in (from the pages' granules),

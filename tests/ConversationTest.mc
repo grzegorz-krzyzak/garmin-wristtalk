@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Application;
 import Toybox.Communications;
 import Toybox.Lang;
@@ -15,6 +16,8 @@ class FakeClient extends HaClient {
     //! The callbacks of the requests not answered yet, oldest first
     var pending as Array<Method(result as Result) as Void> = [] as Array<Method(result as Result) as Void>;
     var lastChunk as Array = [];
+    //! Each empty start's question: is it still wanted (asked before a timed-out one goes again)
+    var startWanted as Array = [];
     var finals as Number = 0;  // chunks sent marked "final" (the user wants the command run)
     //! The empty starts at START, apart from the chunks: [session, textOnly] and their callbacks
     var starts as Array<Array> = [] as Array<Array>;
@@ -59,9 +62,11 @@ class FakeClient extends HaClient {
         calls.add("cancelAll");
     }
 
-    function startCommand(session as String, textOnly as Boolean, done as Method(result as Result) as Void) as Void {
+    function startCommand(session as String, textOnly as Boolean, done as Method(result as Result) as Void,
+            wanted as (Method() as Boolean) or Null) as Void {
         starts.add([session, textOnly]);
         startAnswers.add(done);
+        startWanted.add(wanted);
     }
 
     function cancel(session as String, done as Method(result as Result) as Void) as Void {
@@ -1761,7 +1766,7 @@ class ChunkSpy extends HaClient {
 (:test)
 function theStartIsAnEmptyChunkAtOffsetZero(logger as Test.Logger) as Boolean {
     var spy = new ChunkSpy();
-    spy.startCommand("s1", true, new ResultBox().method(:done));
+    spy.startCommand("s1", true, new ResultBox().method(:done), null);
     Test.assertEqual(spy.sent.toString(), ["s1", 0, 0, true, false].toString());
     return true;
 }
@@ -1852,8 +1857,8 @@ function anEmptyReplyIsDoneAndAnUnknownAnswerAnError(logger as Test.Logger) as B
     Test.assert(c.history[c.history.size() - 1].empty);
     Test.assert(!c.answeredEmpty);
     ConversationTests.tearDown(c);
-    // An answer that says neither "waiting", "nothing" nor a reply: not taken for one - a connection
-    // error, START tries again
+    // An answer that says neither "waiting", "nothing" nor a reply: not taken for one - with the protocol
+    // in agreement, the versions drifted apart: "update the integration", START does not try again
     t = ConversationTests.setUp(true);
     c = t[0] as Conversation;
     client = t[1] as FakeClient;
@@ -1862,8 +1867,8 @@ function anEmptyReplyIsDoneAndAnUnknownAnswerAnError(logger as Test.Logger) as B
     client.answerLast(RESULT_OK, 200, { "state" => "heard", "heard" => "Zgaś światło" });
     client.answerLast(RESULT_OK, 200, { "state" => "thinking" });
     Test.assertEqual(c.state, STATE_ERROR);
-    Test.assert(c.canRetry);
-    Test.assertEqual(c.error, Lang.format(Settings.text(Rez.Strings.ErrConnection), [200]));
+    Test.assert(!c.canRetry);
+    Test.assertEqual(c.error, Settings.text(Rez.Strings.ErrUpdateIntegration));
     ConversationTests.tearDown(c);
     return true;
 }
@@ -1915,6 +1920,223 @@ function anAppOpenedAndLeftBeforeItsCheckDoesNotListen(logger as Test.Logger) as
     c.onConnected();
     Test.assert(!recorder.started);
     Test.assert(c.state != STATE_LISTENING);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function backFromTheBackgroundStartWorksAndTheIdleTimeRan(logger as Test.Logger) as Boolean {
+    // Opened, left before the check answered: idle with its idle time running; back on screen START listens
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    c.startOnce();
+    c.onBackground();
+    client.answer(RESULT_OK, 200, {});
+    c.onConnected();
+    Test.assertEqual(c.state, STATE_IDLE);
+    Test.assert(c.idle.armed);
+    c.onForeground();
+    c.onSelect();
+    Test.assertEqual(c.state, STATE_LISTENING);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function closingGivesUpThePairingsConfirmingPing(logger as Test.Logger) as Boolean {
+    // Paired, the confirming ping on its way, the app closes: a late failure sends no ping again
+    var t = ConversationTests.setUp(false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    c.startOnce();
+    c.onKeyReread();
+    client.answer(RESULT_OK, 200, { "pair_id" => "p1", "code" => "482913" });
+    c.pairing.poll();
+    client.answer(RESULT_OK, 200, { "state" => "paired", "key" => "secret-key-from-home-assistant" });
+    Test.assertEqual(client.last(), "ping");
+    c.shutdown();
+    var calls = client.calls.size();
+    client.answerLast(RESULT_ERROR, -101, null);
+    Test.assertEqual(client.calls.size(), calls);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theEmptyStartIsGivenUpWithItsCommand(logger as Test.Logger) as Boolean {
+    // BACK cancels the command: its empty start is no longer wanted - a timeout does not send it again
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    var wanted = client.startWanted[client.startWanted.size() - 1] as Method() as Boolean;
+    Test.assert(wanted.invoke());
+    c.onAudioData([1]b);
+    c.onBack();
+    Test.assert(!wanted.invoke());
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theMenuOpenWhenTheAppGoesAwayLeavesTheIdleTimeRunning(logger as Test.Logger) as Boolean {
+    // Our menu stops the idle time (it would close the app under the menu in use); taken away with the menu
+    // open, the app closes in the background as always - back on screen under the menu, it stops again
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    Test.assert(c.idle.armed);
+    c.onCovered();
+    Test.assert(!c.idle.armed);
+    c.onBackground();
+    Test.assert(c.idle.armed);
+    c.onForeground();
+    Test.assert(!c.idle.armed);
+    c.onUncovered();
+    Test.assert(c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aSettingsChangeInTheBackgroundPairsOnlyOnReturn(logger as Test.Logger) as Boolean {
+    // The key cleared in the Connect IQ app while the app is away: pairing waits for the screen - nothing asks
+    // the house unseen
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onBackground();
+    Settings.clearKey();
+    var calls = client.calls.size();
+    c.onSettingsChanged();
+    Test.assertEqual(c.state, STATE_PAIRING);
+    Test.assertEqual(client.calls.size(), calls);
+    c.onForeground();
+    Test.assertEqual(client.last(), "pair");
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theMenuAndTheBackgroundDuringACommandArmNoIdleTime(logger as Test.Logger) as Boolean {
+    // "Thinking", the menu, then the watch face: the command is not idle - no idle time may close the app
+    // while the reply is coming or its voice plays
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    client.answerLast(RESULT_OK, 200, { "state" => "heard", "heard" => "a" });
+    Test.assertEqual(c.state, STATE_SENDING);
+    c.onCovered();
+    c.onBackground();
+    Test.assert(!c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aKeyClearedInTheBackgroundLeavesTheIdleTimeThere(logger as Test.Logger) as Boolean {
+    // Pairing waits for the screen; meanwhile the app closes in the background as always. Back on screen,
+    // pairing has no idle time and asks the house
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onBackground();
+    Settings.clearKey();
+    c.onSettingsChanged();
+    Test.assert(c.idle.armed);
+    c.onForeground();
+    Test.assert(!c.idle.armed);
+    Test.assertEqual(client.last(), "pair");
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theEmptyStartIsGivenUpOnClosingAndOnTheNextCommand(logger as Test.Logger) as Boolean {
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    var first = client.startWanted[client.startWanted.size() - 1] as Method() as Boolean;
+    c.onAudioData([1]b);
+    client.answerLast(RESULT_OK, 200, { "state" => "nothing" });
+    c.onSelect();  // the next command
+    Test.assert(!first.invoke());
+    var second = client.startWanted[client.startWanted.size() - 1] as Method() as Boolean;
+    Test.assert(second.invoke());
+    c.shutdown();
+    Test.assert(!second.invoke());
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aReplyArrivingAwayUnderTheMenuLeavesTheIdleTimeRunning(logger as Test.Logger) as Boolean {
+    // "Thinking", our menu, the watch face; the reply comes meanwhile: the app is idle and away - it closes in
+    // the background as always; back on screen under the menu the countdown stops, and runs again when it closes
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    client.answerLast(RESULT_OK, 200, { "state" => "heard", "heard" => "a" });
+    c.onCovered();
+    c.onBackground();
+    Test.assert(!c.idle.armed);
+    client.answerLast(RESULT_OK, 200, { "reply" => "b", "audio" => false });
+    Test.assertEqual(c.state, STATE_IDLE);
+    Test.assert(c.idle.armed);
+    c.onForeground();
+    Test.assert(!c.idle.armed);
+    c.onUncovered();
+    Test.assert(c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function textOnlyFromTheMenuStartsNoIdleTimeUnderIt(logger as Test.Logger) as Boolean {
+    // The menu stays open after the switch: its countdown would put "Exit?" over it and close the app
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onCovered();
+    Test.assert(!c.idle.armed);
+    c.setTextOnly(true);
+    Test.assert(!c.idle.armed);
+    c.onUncovered();
+    Test.assert(c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aTooLateCommandUnderTheMenuGetsNoIdleTime(logger as Test.Logger) as Boolean {
+    // BACK while listening, the menu, "too late" - the command goes on (Thinking, the reply): closing the
+    // menu must not start the idle time during it
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    c.onBack();
+    c.onCovered();
+    client.answerLast(RESULT_OK, 200, { "state" => "too_late", "heard" => "Open the gate" });
+    c.afterTooLate();  // the wait after "too late", called here
+    Test.assertEqual(c.state, STATE_SENDING);
+    c.onUncovered();
+    Test.assert(!c.idle.armed);
     ConversationTests.tearDown(c);
     return true;
 }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 import Toybox.Lang;
 import Toybox.Math;
 import Toybox.System;
@@ -159,6 +160,8 @@ class Conversation {
     private var _voice as Voice?;
     // The open reply poll and ping - abandoned when their command or key is given up
     private var _replyRequest as AnswerRequest?;
+    // The empty start of the command: given up with it, so a timeout does not send it again after BACK
+    private var _startRequest as AnswerRequest?;
     // The cancel of a command (BACK while listening or recognising) until its answer or CANCEL_CONFIRM_MS
     private var _cancel as Cancel;
     private var _pingRequest as AnswerRequest?;
@@ -300,6 +303,14 @@ class Conversation {
     }
 
     function shutdown() as Void {
+        // START was pressed and "final" waits for the microphone's rest: it goes now, with what is here - START
+        // runs the command (rule 8: START's own "final", not one from the exit); without it the integration's
+        // layer 2 would cancel the command after its cap
+        var finalOwed = _awaitingRest && state == STATE_RECOGNIZING;
+        if (finalOwed) {
+            _awaitingRest = false;
+            _upload.sendFinal();
+        }
         Deferred.clear();
         _waitTimer.stop();
         idle.stop();
@@ -308,13 +319,19 @@ class Conversation {
         stopVoice();
         _player.stop();
         _upload.stop();
+        abandon(_startRequest);
+        _startRequest = null;
         abandon(_replyRequest);
         _replyRequest = null;
         abandon(_pingRequest);
         _pingRequest = null;
         _cancel.end();
         pairing.pause();
-        _client.cancelAll();
+        // What is on its way is dropped - but not START's "final" (everything else is given up above). Whether a
+        // request made while the app stops leaves the watch is the watch's; given up above, it is not sent again
+        if (!finalOwed) {
+            _client.cancelAll();
+        }
     }
 
     // --- pairing ------------------------------------------------------------------------------
@@ -347,15 +364,24 @@ class Conversation {
         Settings.clearPairingInProgress();
         stopCommand();
         endCancel();  // its late answer would take the screen
-        pairing.notice = "";
+        pairing.clearNotice();
         beginPairing();
     }
 
     private function beginPairing() as Void {
         setState(STATE_PAIRING, SHOW_NOW);
         error = "";
+        // A note of the conversation is not drawn under the pairing screen: left there, BACK would only take it away
+        popup = "";
+        _popupUntil = 0;
         stopPulse();
         idle.stop();  // no idle time while pairing: in the background it asks nothing anyway
+        if (_inBackground) {
+            // Nothing asks the house unseen: the pairing starts on return (onForeground); meanwhile the app
+            // closes in the background as always
+            idle.arm(Settings.idleExitMs());
+            return;
+        }
         pairing.begin();
     }
 
@@ -442,7 +468,8 @@ class Conversation {
     //! time starts again
     function onScrollInput() as Boolean {
         if (state == STATE_IDLE || state == STATE_ERROR) {
-            idle.arm(Settings.idleExitMs());
+            // Through armIdleExit: from our menu ("Text only") the countdown waits for the menu to close
+            armIdleExit(Settings.idleExitMs());
         }
         return false;
     }
@@ -484,19 +511,20 @@ class Conversation {
     // --- a command ----------------------------------------------------------------------------
 
     function listen() as Void {
+        // Away from the screen (the watch face): nothing listens unseen - idle, the idle time running, START
+        // on return (opening the app, "keep listening", a failed voice's note - every way ends here); first,
+        // whatever covers the app
+        if (_inBackground) {
+            setState(STATE_IDLE, SHOW_NOW);
+            armIdle();
+            WatchUi.requestUpdate();
+            return;
+        }
         // Opening the app or "keep listening" after a reply while the menu is on top: no microphone
         // under the menu - idle until START
         if (_covered) {
             setState(STATE_IDLE, SHOW_NOW);
             _idleWhenShown = true;
-            WatchUi.requestUpdate();
-            return;
-        }
-        // Away from the screen (the watch face): nothing listens unseen - idle, the idle time running, START
-        // on return (opening the app, "keep listening", a failed voice's note - every way ends here)
-        if (_inBackground) {
-            setState(STATE_IDLE, SHOW_NOW);
-            armIdle();
             WatchUi.requestUpdate();
             return;
         }
@@ -513,6 +541,8 @@ class Conversation {
         popup = "";
         commandCount++;
         _upload.stop();
+        abandon(_startRequest);
+        _startRequest = null;
         abandon(_replyRequest);
         _replyRequest = null;
         _finalPending = false;
@@ -535,7 +565,9 @@ class Conversation {
         // sent before, a microphone that fails would leave the command open in Home Assistant until
         // its cap. Only a signal - not one of the chunks in flight, not sent again, its answer
         // ignored: the first real chunk gets any error, as without it
-        _client.startCommand(_session, _textOnly, method(:onCommandStarted));
+        var start = new AnswerRequest(method(:onCommandStarted));
+        _startRequest = start;
+        _client.startCommand(_session, _textOnly, start.method(:onResult), start.method(:wanted));
         setState(STATE_LISTENING, SHOW_NOW);
         startTicks();
         // Its own deadline, not the wait timer: the first audio re-arms that one for "nothing said"
@@ -808,8 +840,9 @@ class Conversation {
             return;
         }
         if (!result.hasField("reply")) {
-            // Neither "waiting", "nothing" nor a reply: not taken for one - START tries again
-            failRequest(new Result(RESULT_ERROR, 200, null));
+            // Neither "waiting", "nothing" nor a reply: not taken for one. The protocol agreed (the
+            // headers), so the versions drifted apart - updating the integration is what helps; START does not
+            failRequest(new Result(RESULT_UPDATE_INTEGRATION, 200, null));
             return;
         }
         reply = result.text("reply");
@@ -914,6 +947,8 @@ class Conversation {
         _awaitingRest = false;
         _finalPending = false;
         _upload.stop();
+        abandon(_startRequest);
+        _startRequest = null;
         // A reply poll still open belongs to this command: its late answer must not land on the next
         abandon(_replyRequest);
         _replyRequest = null;
@@ -1070,9 +1105,10 @@ class Conversation {
         }
     }
 
-    //! The idle time of the setting - not while pairing, which has none
+    //! The idle time of the setting - for an idle app (or one showing an error) only: not while pairing, which
+    //! has none, nor during a command (a menu closed during "too late"'s reply must not start it)
     private function armIdle() as Void {
-        if (state != STATE_PAIRING) {
+        if (state == STATE_IDLE || state == STATE_ERROR) {
             armIdleExit(Settings.idleExitMs());
         }
     }
@@ -1092,6 +1128,10 @@ class Conversation {
             stopCommand();
             setState(STATE_IDLE, SHOW_NOW);
             armIdle();
+        } else if (_covered && !idle.armed && (state == STATE_IDLE || state == STATE_ERROR)) {
+            // Our menu had stopped the idle time; away from the screen an idle app closes as always (armed
+            // here directly: armIdleExit waits for the menu to close). A command in progress has none
+            idle.arm(Settings.idleExitMs());
         }
     }
 
@@ -1102,7 +1142,12 @@ class Conversation {
         }
         _inBackground = false;
         if (state == STATE_PAIRING) {
+            idle.stop();  // no idle time while pairing on screen
             pairing.resume();
+        } else if (_covered && idle.armed) {
+            // Back under our menu: its countdown would close the app while the menu is in use
+            idle.stop();
+            _idleWhenShown = true;
         }
     }
 
@@ -1112,10 +1157,12 @@ class Conversation {
     }
 
     private function armIdleExit(ms as Number) as Void {
-        if (_covered) {
+        if (_covered && !_inBackground) {
             _idleWhenShown = true;  // starts when the menu closes
             return;
         }
+        // Away from the screen the idle time runs even under our menu - the app closes in the background as
+        // always; back on screen under the menu, onForeground stops it again
         idle.arm(ms);
         updatePulse();
     }
