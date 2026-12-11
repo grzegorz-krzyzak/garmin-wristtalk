@@ -2140,3 +2140,853 @@ function aTooLateCommandUnderTheMenuGetsNoIdleTime(logger as Test.Logger) as Boo
     ConversationTests.tearDown(c);
     return true;
 }
+
+(:test)
+function theExitQuestionAskedAwayUnderTheMenuKeepsCounting(logger as Test.Logger) as Boolean {
+    // Our menu, the watch face; the idle warning fires in the background and puts "Exit?" up. Back on screen the
+    // question says the app closes in 10 s - its countdown goes on. "No": the countdown stops, and the idle time
+    // starts again when the menu closes
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onCovered();
+    c.onBackground();
+    Test.assert(c.idle.armed);
+    c.idle.onWarning();
+    Test.assert(c.askingExit());
+    c.onForeground();
+    Test.assert(c.idle.armed);
+    Test.assert(c.idle.countdown > 0);
+    c.answerExit(false);
+    Test.assert(!c.askingExit());
+    Test.assert(!c.idle.armed);
+    Test.assertEqual(c.idle.countdown, 0);
+    c.onUncovered();
+    Test.assert(c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+//! A pairing showing its code (asking the house) - the start of the idle-time tests below
+function pairingWithACode(c as Conversation, client as FakeClient) as Void {
+    c.startOnce();
+    c.onKeyReread();
+    client.answer(RESULT_OK, 200, { "pair_id" => "p1", "code" => "482913" });
+}
+
+(:test)
+function aPairingTakenAwayClosesInTheBackgroundAndGoesOnOnReturn(logger as Test.Logger) as Boolean {
+    // No idle time only while pairing goes on on screen: taken to the watch face it pauses and the app closes in
+    // the background as always; back on screen the pairing goes on, with no idle time
+    var t = ConversationTests.setUp(false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    pairingWithACode(c, client);
+    Test.assert(!c.idle.armed);
+    c.onBackground();
+    Test.assert(c.idle.armed);
+    c.onForeground();
+    Test.assert(!c.idle.armed);
+    Test.assert(c.pairing.isActive());
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aPairingThatGaveUpKeepsItsIdleTime(logger as Test.Logger) as Boolean {
+    // A pairing that gave up keeps its idle time through our menu and "No" to "Exit?" - the app closes by itself
+    var t = ConversationTests.setUp(false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    pairingWithACode(c, client);
+    c.pairing.setSince(System.getTimer() - 600100);
+    c.pairing.poll();
+    Test.assertEqual(c.pairing.noticeKind, PAIR_NOTICE_GAVE_UP);
+    Test.assert(c.idle.armed);
+    c.onCovered();
+    c.onUncovered();
+    Test.assert(c.idle.armed);
+    c.idle.onWarning();
+    c.answerExit(false);
+    Test.assert(c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aPairingStoppedByAnErrorHasItsIdleTime(logger as Test.Logger) as Boolean {
+    // An error that asking again does not help (https) stops the pairing; the app has its idle time
+    var t = ConversationTests.setUp(false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    c.startOnce();
+    c.onKeyReread();
+    client.answer(RESULT_HTTPS, -1001, null);
+    Test.assertEqual(c.pairing.noticeKind, PAIR_NOTICE_ERROR);
+    Test.assert(!c.pairing.isActive());
+    Test.assert(c.idle.armed);
+    // START asks again: pairing goes on on screen, with no idle time, and says what to do - not the old error
+    c.onSelect();
+    Test.assertEqual(client.last(), "pair");
+    Test.assert(!c.idle.armed);
+    Test.assertEqual(c.pairing.noticeKind, PAIR_NOTICE_OPEN_IN_HA);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aPairingThatGaveUpWaitsForStartAfterTheBackground(logger as Test.Logger) as Boolean {
+    // Back from the background a pairing that gave up waits for START under its note; START asks at once
+    var t = ConversationTests.setUp(false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    pairingWithACode(c, client);
+    c.pairing.setSince(System.getTimer() - 600100);
+    c.pairing.poll();
+    c.onBackground();
+    var calls = client.calls.size();
+    c.onForeground();
+    Test.assertEqual(client.calls.size(), calls);
+    Test.assertEqual(c.pairing.noticeKind, PAIR_NOTICE_GAVE_UP);
+    // START: the kept pairing is asked again at once (polled - Home Assistant says if it is over), and the note
+    // "gave up" goes
+    c.onSelect();
+    Test.assertEqual(client.calls.size(), calls + 1);
+    Test.assert(c.pairing.noticeKind != PAIR_NOTICE_GAVE_UP);
+    Test.assert(c.pairing.isActive());
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aPairingStoppedByAPollErrorShowsItAndStartAsksAgain(logger as Test.Logger) as Boolean {
+    // An error asking again does not help, while a code shows: the code goes (it is no longer polled) and the
+    // error shows; the app has its idle time; a change in the Connect IQ app starts the pairing again
+    var t = ConversationTests.setUp(false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    pairingWithACode(c, client);
+    c.pairing.poll();
+    client.answer(RESULT_HTTPS, -1001, null);
+    Test.assertEqual(c.pairing.noticeKind, PAIR_NOTICE_ERROR);
+    Test.assertEqual(c.pairing.code, "");
+    Test.assert(!c.pairing.isActive());
+    Test.assert(c.idle.armed);
+    var calls = client.calls.size();
+    c.onSettingsChanged();
+    Test.assert(c.pairing.isActive());
+    Test.assertEqual(client.calls.size(), calls + 1);
+    Test.assert(!c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aSettingsChangeUnderTheExitQuestionKeepsItsCountdown(logger as Test.Logger) as Boolean {
+    // A pairing that gave up, "Exit?" up; a change in the Connect IQ app starts the pairing again behind the
+    // question - the question's countdown goes on
+    var t = ConversationTests.setUp(false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    pairingWithACode(c, client);
+    c.pairing.setSince(System.getTimer() - 600100);
+    c.pairing.poll();
+    Settings.clearPairingInProgress();
+    Test.assert(c.idle.armed);
+    c.idle.onWarning();
+    c.onSettingsChanged();
+    Test.assert(c.idle.armed);
+    Test.assert(c.idle.countdown > 0);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theExitQuestionAskedAwayDuringPairingKeepsCounting(logger as Test.Logger) as Boolean {
+    // Pairing, the watch face; the idle warning fires away and puts "Exit?" up. Back on screen the pairing goes on
+    // behind the question, and the question's countdown goes on; "No": pairing on screen, no idle time
+    var t = ConversationTests.setUp(false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    pairingWithACode(c, client);
+    c.onBackground();
+    c.idle.onWarning();
+    Test.assert(c.askingExit());
+    c.onForeground();
+    Test.assert(c.pairing.isActive());
+    Test.assert(c.idle.armed);
+    Test.assert(c.idle.countdown > 0);
+    c.answerExit(false);
+    Test.assert(!c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aSecondIdleWarningDoesNotAskTwice(logger as Test.Logger) as Boolean {
+    // "Exit?" already up: a second warning puts no second question over it
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    var asker = new ExitAsker();
+    c.onAskExit = asker.method(:ask);
+    ConversationTests.open(c, client);
+    c.idle.onWarning();
+    c.onIdleWarning();
+    Test.assertEqual(asker.asked, 1);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function noAddressHasTheIdleTime(logger as Test.Logger) as Boolean {
+    // Pairing with no house address asks nothing and waits for the Connect IQ app: the app has its idle time; the
+    // address set there starts the pairing, with no idle time
+    var t = ConversationTests.setUp(false);
+    Application.Properties.setValue("houseUrl", "");
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    c.startOnce();
+    c.onKeyReread();
+    Test.assertEqual(c.pairing.noticeKind, PAIR_NOTICE_NO_ADDRESS);
+    Test.assert(c.idle.armed);
+    Application.Properties.setValue("houseUrl", "https://house.example");
+    c.onSettingsChanged();
+    Test.assertEqual(client.last(), "pair");
+    Test.assert(!c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aNewAddressUnderTheExitQuestionKeepsItsCountdown(logger as Test.Logger) as Boolean {
+    // "Exit?" up on an idle app; the address changes in the Connect IQ app - pairing starts behind the question,
+    // whose countdown goes on
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.idle.onWarning();
+    Test.assert(c.askingExit());
+    Settings.clearKey();
+    c.onSettingsChanged();
+    Test.assertEqual(c.state, STATE_PAIRING);
+    Test.assert(c.idle.armed);
+    Test.assert(c.idle.countdown > 0);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function anAddressSetWhileAwayStartsTheStoppedPairingOnReturn(logger as Test.Logger) as Boolean {
+    // No address, the watch face; the address set in the Connect IQ app meanwhile is not lost: back on screen
+    // the pairing asks the house, with no idle time
+    var t = ConversationTests.setUp(false);
+    Application.Properties.setValue("houseUrl", "");
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    c.startOnce();
+    c.onKeyReread();
+    c.onBackground();
+    Application.Properties.setValue("houseUrl", "https://house.example");
+    c.onSettingsChanged();
+    Test.assertEqual(client.calls.size(), 0);
+    c.onForeground();
+    Test.assertEqual(client.last(), "pair");
+    Test.assert(c.pairing.isActive());
+    Test.assert(!c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theExitQuestionsCountdownIsNotStartedAgainUnderIt(logger as Test.Logger) as Boolean {
+    // "Exit?" up (put up away during pairing); the pairing stops on an error behind it: its idle time does not
+    // start the countdown over - the question said 10 s
+    var t = ConversationTests.setUp(false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    pairingWithACode(c, client);
+    c.onBackground();
+    c.idle.onWarning();
+    c.onForeground();
+    client.answer(RESULT_HTTPS, -1001, null);
+    Test.assertEqual(c.pairing.noticeKind, PAIR_NOTICE_ERROR);
+    Test.assert(c.askingExit());
+    Test.assert(c.idle.countdown > 0);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aSettingsSaveWithNoAddressKeepsTheIdleTime(logger as Test.Logger) as Boolean {
+    // No address; the Connect IQ app's settings saved, still with none: the pairing stays stopped and the app
+    // keeps its idle time
+    var t = ConversationTests.setUp(false);
+    Application.Properties.setValue("houseUrl", "");
+    var c = t[0] as Conversation;
+    c.startOnce();
+    c.onKeyReread();
+    Test.assert(c.idle.armed);
+    c.onSettingsChanged();
+    Test.assertEqual(c.pairing.noticeKind, PAIR_NOTICE_NO_ADDRESS);
+    Test.assert(c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function anAddressClearedWhileAwayKeepsTheIdleTime(logger as Test.Logger) as Boolean {
+    // A pairing that gave up, the watch face; the address cleared in the Connect IQ app meanwhile. Back on screen
+    // the pairing has no address to ask - it says so, and the app keeps its idle time
+    var t = ConversationTests.setUp(false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    pairingWithACode(c, client);
+    c.pairing.setSince(System.getTimer() - 600100);
+    c.pairing.poll();
+    c.onBackground();
+    Application.Properties.setValue("houseUrl", "");
+    c.onSettingsChanged();
+    c.onForeground();
+    Test.assertEqual(c.pairing.noticeKind, PAIR_NOTICE_NO_ADDRESS);
+    Test.assert(c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function pairingBegunAwayUnderTheExitQuestionKeepsItsCountdown(logger as Test.Logger) as Boolean {
+    // An idle app away, "Exit?" up there; the key goes meanwhile (a new address, or a 401): the pairing waits for
+    // the screen and the question's countdown is not started over
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onBackground();
+    c.idle.onWarning();
+    Settings.clearKey();
+    c.onSettingsChanged();
+    Test.assertEqual(c.state, STATE_PAIRING);
+    Test.assert(c.askingExit());
+    Test.assert(c.idle.countdown > 0);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function anAddressReadOnReturnUnderTheExitQuestionKeepsItsCountdown(logger as Test.Logger) as Boolean {
+    // No address, the watch face, "Exit?" up there; the address set meanwhile. Back on screen the pairing starts
+    // behind the question, whose countdown goes on
+    var t = ConversationTests.setUp(false);
+    Application.Properties.setValue("houseUrl", "");
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    c.startOnce();
+    c.onKeyReread();
+    c.onBackground();
+    c.idle.onWarning();
+    Application.Properties.setValue("houseUrl", "https://house.example");
+    c.onForeground();
+    Test.assertEqual(client.last(), "pair");
+    Test.assert(c.askingExit());
+    Test.assert(c.idle.armed);
+    Test.assert(c.idle.countdown > 0);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+//! Counts the calls of a callback
+class CallCounter {
+
+    var calls as Number = 0;
+
+    function initialize() {
+    }
+
+    function call() as Void {
+        calls++;
+    }
+}
+
+(:test)
+function aMenuLeftAloneLetsTheIdleTimeRunUnderIt(logger as Test.Logger) as Boolean {
+    // Our menu with no action for its limit is no longer in use: the app's idle time runs under it ("Exit?" over the
+    // menu) - a menu left open (on screen, or away with the system not telling) does not keep the app open
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onCovered();
+    Test.assert(c.idle.menu);
+    Test.assert(!c.idle.armed);
+    c.idle.onMenuIdle();
+    Test.assert(!c.idle.menu);
+    Test.assert(c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function usingTheMenuStopsItsIdleTimeAndStartsItsLimitAgain(logger as Test.Logger) as Boolean {
+    // The limit ran out, then the menu is used: it is in use again - the idle time stands still, the limit restarts
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onCovered();
+    c.idle.onMenuIdle();
+    Test.assert(c.idle.armed);
+    c.onMenuUsed();
+    Test.assert(!c.idle.armed);
+    Test.assert(c.idle.menu);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theExitQuestionOverTheMenuAndNo(logger as Test.Logger) as Boolean {
+    // The idle time under the menu puts "Exit?" over it; "No": the menu is there, with its limit again
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    var asker = new ExitAsker();
+    c.onAskExit = asker.method(:ask);
+    ConversationTests.open(c, client);
+    c.onCovered();
+    c.idle.onMenuIdle();
+    c.idle.onWarning();
+    Test.assertEqual(asker.asked, 1);
+    // An action in the menu cannot come under the question; if it did, the countdown goes on
+    c.onMenuUsed();
+    Test.assert(c.idle.countdown > 0);
+    c.answerExit(false);
+    Test.assert(!c.idle.armed);
+    Test.assert(c.idle.menu);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theMenusLimitEndsWhenTheMenuCloses(logger as Test.Logger) as Boolean {
+    // The menu closed during a command (no idle time to start): its limit ends with it
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    client.answerLast(RESULT_OK, 200, { "state" => "heard", "heard" => "a" });
+    c.onCovered();
+    Test.assert(c.idle.menu);
+    c.onUncovered();
+    Test.assert(!c.idle.menu);
+    Test.assert(!c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+//! Stands for a view that cannot show "Exit?" (the watch refusing a view while away)
+class RefusingAsker {
+
+    function initialize() {
+    }
+
+    function ask() as Void {
+        throw new Lang.Exception();
+    }
+}
+
+(:test)
+function theCountdownRunsWhenTheQuestionCannotShow(logger as Test.Logger) as Boolean {
+    // The countdown starts before "Exit?" is put up: a question that cannot show does not keep the app open
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    var idle = new FakeIdleClose(c.method(:onIdleWarning));
+    c.idle = idle;
+    c.onAskExit = new RefusingAsker().method(:ask);
+    ConversationTests.open(c, client);
+    idle.onWarning();
+    Test.assertEqual(idle.countdown, IDLE_COUNTDOWN_MS / 1000);
+    for (var i = 0; i < IDLE_COUNTDOWN_MS / 1000; i++) {
+        idle.onCountdown();
+    }
+    Test.assert(idle.exited);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+//! A command sent and heard, the reply on its way - the start of the menu tests during a command below
+function commandOnItsWay(c as Conversation, client as FakeClient) as Void {
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    client.answerLast(RESULT_OK, 200, { "state" => "heard", "heard" => "a" });
+}
+
+(:test)
+function goingAwayEndsTheMenusLimit(logger as Test.Logger) as Boolean {
+    // A command, our menu, the watch face (the system telling): away the idle time covers the menu as before - the
+    // menu's limit ends; a command has no idle time either
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    commandOnItsWay(c, client);
+    c.onCovered();
+    Test.assert(c.idle.menu);
+    c.onBackground();
+    Test.assert(!c.idle.menu);
+    Test.assert(!c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function usingTheMenuAwayLeavesTheIdleTime(logger as Test.Logger) as Boolean {
+    // Away, the idle time runs under our menu: an action in the menu does not put the menu's limit in its place
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onCovered();
+    c.onBackground();
+    Test.assert(c.idle.armed);
+    c.onMenuUsed();
+    Test.assert(c.idle.armed);
+    Test.assert(!c.idle.menu);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function backUnderTheMenuItsLimitRuns(logger as Test.Logger) as Boolean {
+    // Away under our menu, then back on screen under it: the idle time stops, and the menu has its limit again
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onCovered();
+    c.onBackground();
+    c.onForeground();
+    Test.assert(!c.idle.armed);
+    Test.assert(c.idle.menu);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function noToTheExitQuestionUnderTheMenuStartsItsLimit(logger as Test.Logger) as Boolean {
+    // "Exit?" put up away under our menu, back on screen, "No": the menu is there again - with its limit
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onCovered();
+    c.onBackground();
+    c.idle.onWarning();
+    c.onForeground();
+    c.answerExit(false);
+    Test.assert(!c.idle.armed);
+    Test.assert(c.idle.menu);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function noToTheExitQuestionUnderTheMenuDuringPairingStartsItsLimit(logger as Test.Logger) as Boolean {
+    // Pairing, our menu, away, "Exit?" there, back and "No": the pairing goes on with no idle time - and the menu has
+    // its limit (nothing else would end it)
+    var t = ConversationTests.setUp(false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    pairingWithACode(c, client);
+    c.onCovered();
+    c.onBackground();
+    c.idle.onWarning();
+    c.onForeground();
+    c.answerExit(false);
+    Test.assert(c.pairing.isActive());
+    Test.assert(!c.idle.armed);
+    Test.assert(c.idle.menu);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aMenuOpenedAwayGetsNoLimit(logger as Test.Logger) as Boolean {
+    // Marked away (the system told it): the idle time covers the menu there, not the menu's limit
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onBackground();
+    c.onCovered();
+    Test.assert(!c.idle.menu);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function pairingUnderTheMenuKeepsItsLimit(logger as Test.Logger) as Boolean {
+    // Pairing, our menu, away and back under it: the pairing goes on with no idle time, and the menu keeps a limit
+    var t = ConversationTests.setUp(false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    pairingWithACode(c, client);
+    c.onCovered();
+    c.onBackground();
+    c.onForeground();
+    Test.assert(c.pairing.isActive());
+    Test.assert(!c.idle.armed);
+    Test.assert(c.idle.menu);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theMenusLimitDuringACommandArmsNoIdleTime(logger as Test.Logger) as Boolean {
+    // The menu's limit runs out during a command: no idle time under it - a command has none
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    commandOnItsWay(c, client);
+    c.onCovered();
+    c.idle.onMenuIdle();
+    Test.assert(!c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aLateMenuLimitArmsNothing(logger as Test.Logger) as Boolean {
+    // The menu closed by BACK just before its limit ran out: the late fire arms nothing
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onCovered();
+    c.onUncovered();
+    c.idle.stop();
+    c.onMenuIdle();
+    Test.assert(!c.idle.armed);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aStoppedMenuLimitFiresNothing(logger as Test.Logger) as Boolean {
+    // The timer's own guard: a menu limit stopped or replaced meanwhile does nothing when a late fire comes
+    var counter = new CallCounter();
+    var idle = new IdleClose(counter.method(:call));
+    idle.armMenu(MENU_IDLE_MS, counter.method(:call));
+    idle.stop();
+    idle.onMenuIdle();
+    Test.assertEqual(counter.calls, 0);
+    return true;
+}
+
+(:test)
+function keepListeningUnderTheMenuAfterATripAwayKeepsItsLimit(logger as Test.Logger) as Boolean {
+    // "Keep listening", a command, our menu, away and back, then the reply: no microphone under the menu - and the
+    // menu has its limit (away ended it)
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("afterReply", 1);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    commandOnItsWay(c, client);
+    c.onCovered();
+    c.onBackground();
+    c.onForeground();
+    Test.assert(c.idle.menu);
+    client.answerLast(RESULT_OK, 200, { "reply" => "b", "audio" => false });
+    Test.assertEqual(c.state, STATE_IDLE);
+    Test.assert(c.idle.menu);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function keepListeningUnderAMenuWithNoLimitStartsIt(logger as Test.Logger) as Boolean {
+    // A command, the menu's limit ran out (no idle time during a command), then the reply with "keep listening":
+    // under the menu - its limit again, or nothing would close the app
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("afterReply", 1);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    commandOnItsWay(c, client);
+    c.onCovered();
+    c.idle.onMenuIdle();
+    Test.assert(!c.idle.menu);
+    client.answerLast(RESULT_OK, 200, { "reply" => "b", "audio" => false });
+    Test.assert(c.idle.menu);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aReplyUnderTheMenuDoesNotRestartItsIdleTime(logger as Test.Logger) as Boolean {
+    // The menu's limit ran out on an idle app (the idle time under the menu); a late answer that arms the idle time
+    // does not put the menu's limit back in its place
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onCovered();
+    c.idle.onMenuIdle();
+    Test.assert(c.idle.armed);
+    c.onPairingGaveUp();  // one of the paths through armIdleExit
+    Test.assert(c.idle.armed);
+    Test.assert(!c.idle.menu);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theExitQuestionOverAStoppedPairingKeepsCountingAway(logger as Test.Logger) as Boolean {
+    // A pairing that gave up, "Exit?" up, then the watch face: the question's 10 s go on - going away does not start
+    // the idle time over
+    var t = ConversationTests.setUp(false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    pairingWithACode(c, client);
+    c.pairing.setSince(System.getTimer() - 600100);
+    c.pairing.poll();
+    c.idle.onWarning();
+    Test.assert(c.askingExit());
+    c.onBackground();
+    Test.assert(c.idle.countdown > 0);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+//! Stands for the view's check that its "Exit?" is still on top
+class QuestionOnTop {
+
+    var gone as Boolean = false;
+
+    function initialize() {
+    }
+
+    function isGone() as Boolean {
+        return gone;
+    }
+}
+
+(:test)
+function theExitQuestionGoneWithNoAnswerIsNo(logger as Test.Logger) as Boolean {
+    // BACK on "Exit?" closes the watch's question and tells the app nothing: the countdown notices it gone, takes it
+    // as "No" - the app stays (and asks again later), it does not close 10 s after
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    var idle = new FakeIdleClose(c.method(:onIdleWarning));
+    idle.onTick = c.method(:onCountdownTick);
+    c.idle = idle;
+    var onTop = new QuestionOnTop();
+    c.exitQuestionGone = onTop.method(:isGone);
+    ConversationTests.open(c, client);
+    idle.onWarning();
+    idle.onCountdown();
+    Test.assert(c.askingExit());
+    onTop.gone = true;
+    for (var i = 0; i < IDLE_COUNTDOWN_MS / 1000; i++) {
+        idle.onCountdown();
+    }
+    Test.assert(!idle.exited);
+    Test.assert(!c.askingExit());
+    Test.assert(idle.armed);
+    Test.assertEqual(idle.countdown, 0);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theExitQuestionStillUpCountsToTheEnd(logger as Test.Logger) as Boolean {
+    // The question still on top (or the watch not saying): the countdown closes the app as it said
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    var idle = new FakeIdleClose(c.method(:onIdleWarning));
+    idle.onTick = c.method(:onCountdownTick);
+    c.idle = idle;
+    c.exitQuestionGone = new QuestionOnTop().method(:isGone);
+    ConversationTests.open(c, client);
+    idle.onWarning();
+    for (var i = 0; i < IDLE_COUNTDOWN_MS / 1000; i++) {
+        idle.onCountdown();
+    }
+    Test.assert(idle.exited);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function theExitQuestionGoneBackToTheMenuIsNo(logger as Test.Logger) as Boolean {
+    // "Exit?" over our menu (its limit ran out), BACK: the question gone with no answer is "No" - the menu stays,
+    // with its limit again, and the app does not close 10 s later (seen on the fēnix 8)
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    var idle = new FakeIdleClose(c.method(:onIdleWarning));
+    idle.onTick = c.method(:onCountdownTick);
+    c.idle = idle;
+    var onTop = new QuestionOnTop();
+    c.exitQuestionGone = onTop.method(:isGone);
+    ConversationTests.open(c, client);
+    c.onCovered();
+    idle.onMenuIdle();
+    Test.assert(idle.armed);
+    idle.onWarning();
+    onTop.gone = true;
+    for (var i = 0; i < IDLE_COUNTDOWN_MS / 1000; i++) {
+        idle.onCountdown();
+    }
+    Test.assert(!idle.exited);
+    Test.assert(!c.askingExit());
+    Test.assert(idle.menu);
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function awayTheExitQuestionCountsToTheEnd(logger as Test.Logger) as Boolean {
+    // Away (the system told it), "Exit?" put up: what the watch says is on top is not asked - BACK cannot be pressed
+    // there, and a question it did not put up while away would read as gone: the countdown closes the app
+    var t = ConversationTests.setUp(true);
+    Application.Properties.setValue("listenOnOpen", false);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    var idle = new FakeIdleClose(c.method(:onIdleWarning));
+    idle.onTick = c.method(:onCountdownTick);
+    c.idle = idle;
+    var onTop = new QuestionOnTop();
+    onTop.gone = true;
+    c.exitQuestionGone = onTop.method(:isGone);
+    ConversationTests.open(c, client);
+    c.onCovered();
+    c.onBackground();
+    idle.onWarning();
+    for (var i = 0; i < IDLE_COUNTDOWN_MS / 1000; i++) {
+        idle.onCountdown();
+    }
+    Test.assert(idle.exited);
+    ConversationTests.tearDown(c);
+    return true;
+}

@@ -124,6 +124,8 @@ class Conversation {
     //! The view's way to put up the "Exit?" question (the watch's own yes / no)
     var onAskExit as Method() as Void or Null = null;
     private var _askingExit as Boolean = false;
+    //! The view: the "Exit?" it put up is no longer on top (BACK closes the watch's question with no answer)
+    var exitQuestionGone as (Method() as Boolean) or Null = null;
     //! "Keep listening" after a failed voice: the microphone opens once its note has been shown
     private var _listenAfterNote as Boolean = false;
     //! While pulsing: the START arc on (true) or off. Switched by the clock every PULSE_MS, not by
@@ -189,6 +191,7 @@ class Conversation {
         _player = player;
         pairing = new Pairing(client, _waitTimer, method(:onPaired), method(:onPairingGaveUp));
         idle = new IdleClose(method(:onIdleWarning));
+        idle.onTick = method(:onCountdownTick);
         _cancel = new Cancel(client, CANCEL_CONFIRM_MS, CANCEL_RETRY_MS, method(:onCancelAnswer));
         _upload = new Upload(client, CHUNKS_IN_FLIGHT, CHUNK_TRIES, CHUNK_ANSWER_MS, method(:onChunk));
         Deferred.wake = method(:onDeferred);
@@ -298,6 +301,11 @@ class Conversation {
             } else if (pairing.code.length() == 0) {
                 pairing.begin();
             }
+            // Pairing goes on on screen again: no idle time - only when it did start, and not under "Exit?", whose
+            // countdown goes on
+            if (pairing.isActive() && !_askingExit) {
+                stopIdle();
+            }
         }
         WatchUi.requestUpdate();
     }
@@ -375,17 +383,24 @@ class Conversation {
         popup = "";
         _popupUntil = 0;
         stopPulse();
-        idle.stop();  // no idle time while pairing: in the background it asks nothing anyway
+        // No idle time while pairing goes on on screen - an "Exit?" already up keeps its countdown
+        if (!_askingExit) {
+            stopIdle();
+        }
         if (_inBackground) {
             // Nothing asks the house unseen: the pairing starts on return (onForeground); meanwhile the app
             // closes in the background as always
-            idle.arm(Settings.idleExitMs());
+            if (!_askingExit) {
+                idle.arm(Settings.idleExitMs());
+            }
+            pairing.startOnReturn();
             return;
         }
         pairing.begin();
     }
 
-    //! Pairing asked long enough: the note stays, the app closes after its idle time
+    //! Pairing stopped by itself (gave up, or an error asking again does not help): the note stays, the app
+    //! closes after its idle time
     function onPairingGaveUp() as Void {
         armIdleExit(Settings.idleExitMs());
     }
@@ -417,6 +432,7 @@ class Conversation {
         }
         if (state == STATE_PAIRING) {
             if (pairing.code.length() == 0) {
+                stopIdle();  // pairing goes on on screen: no idle time
                 pairing.begin();
             }
         } else if (state == STATE_LISTENING) {
@@ -525,6 +541,9 @@ class Conversation {
         if (_covered) {
             setState(STATE_IDLE, SHOW_NOW);
             _idleWhenShown = true;
+            if (!_inBackground && !_askingExit && !idle.armed && !idle.menu) {
+                armMenuLimit();  // the menu on screen has its limit, whatever ended it before
+            }
             WatchUi.requestUpdate();
             return;
         }
@@ -990,7 +1009,9 @@ class Conversation {
         if (popup.length() > 0 && popupKind == POPUP_TOO_LATE) {
             dismissPopup();
         }
-        idle.stop();
+        if (!_askingExit) {
+            stopIdle();  // a command again: no idle time - an "Exit?" already up keeps its countdown
+        }
         startAnswerDeadline();
         // BACK stopped the ticks: without them nothing would notice a reply poll lost on the way
         _answeredAt = System.getTimer();
@@ -1094,22 +1115,42 @@ class Conversation {
             idle.stop();
             _idleWhenShown = true;
         }
+        if (!_inBackground) {
+            armMenuLimit();
+        }
     }
 
     //! Back on the app's screen: the idle time starts again, in full (while pairing: its limit)
     function onUncovered() as Void {
         _covered = false;
+        if (idle.menu) {
+            idle.stop();  // the menu's limit ends with the menu: the idle time of the app's own screen follows
+        }
         if (_idleWhenShown) {
             _idleWhenShown = false;
             armIdle();
         }
     }
 
-    //! The idle time of the setting - for an idle app (or one showing an error) only: not while pairing, which
-    //! has none, nor during a command (a menu closed during "too late"'s reply must not start it)
+    //! The idle time of the setting - for an idle app (or one showing an error), and a pairing that does not go
+    //! on (gave up, stopped on an error); not while pairing goes on on screen, nor during a command (a menu
+    //! closed during "too late"'s reply must not start it)
     private function armIdle() as Void {
-        if (state == STATE_IDLE || state == STATE_ERROR) {
+        if (idleAllowed()) {
             armIdleExit(Settings.idleExitMs());
+        }
+    }
+
+    private function idleAllowed() as Boolean {
+        return state == STATE_IDLE || state == STATE_ERROR || (state == STATE_PAIRING && !pairing.isActive());
+    }
+
+    //! The idle time stops (pairing goes on on screen, a command); under our menu on screen its own limit runs
+    //! instead - stopping the idle time must not leave the menu with none
+    private function stopIdle() as Void {
+        idle.stop();
+        if (_covered && !_inBackground) {
+            armMenuLimit();
         }
     }
 
@@ -1122,8 +1163,17 @@ class Conversation {
         }
         _inBackground = true;
         _listenAfterNote = false;
+        if (idle.menu) {
+            // Away (when told) the idle time covers the menu, as before it had a limit - one timer, and the idle
+            // time's rules: none during a command
+            idle.stop();
+        }
         if (state == STATE_PAIRING) {
+            // No idle time only while pairing goes on on screen - away, the app closes as always
             pairing.pause();
+            if (!idle.armed) {
+                idle.arm(Settings.idleExitMs());
+            }
         } else if (state == STATE_LISTENING) {
             stopCommand();
             setState(STATE_IDLE, SHOW_NOW);
@@ -1141,13 +1191,59 @@ class Conversation {
             return;
         }
         _inBackground = false;
-        if (state == STATE_PAIRING) {
-            idle.stop();  // no idle time while pairing on screen
+        if (state == STATE_PAIRING && pairing.resumesOnReturn()) {
+            // The pairing goes on on screen: no idle time - unless "Exit?" went up while away, whose countdown goes
+            // on ("No" stops it); one that gave up keeps its own
+            if (!_askingExit) {
+                stopIdle();
+            }
             pairing.resume();
-        } else if (_covered && idle.armed) {
-            // Back under our menu: its countdown would close the app while the menu is in use
-            idle.stop();
-            _idleWhenShown = true;
+        } else if (state == STATE_PAIRING && !pairing.isActive() && !Settings.houseUrl().equals(pairing.address())) {
+            // The address changed in the Connect IQ app while away (it was not read then): a stopped pairing starts
+            // again with it, as on screen. Only the address - on screen any save of the settings starts it (the user
+            // acting, as START), away only what can be compared on return
+            pairing.restart();
+            if (pairing.isActive() && !_askingExit) {
+                stopIdle();
+            }
+        } else if (_covered && !_askingExit) {
+            // Back under our menu on screen: the idle time stands still (its countdown would close the app while
+            // the menu is in use), and the menu has its limit - away it ended, and during a command nothing else
+            // brings it back. Not when "Exit?" went up while away: its countdown goes on, or nothing would close it
+            if (idle.armed) {
+                idle.stop();
+                _idleWhenShown = true;
+            }
+            if (!idle.menu) {
+                armMenuLimit();
+            }
+        }
+    }
+
+    //! Our menu's own limit: with no action for MENU_IDLE_MS the menu is no longer in use, and the app's idle time
+    //! runs under it ("Exit?" over the menu) - a menu left open does not keep the app open (on screen, or away with
+    //! the system not telling). Nothing is taken off: the app never risks taking its own view
+    private function armMenuLimit() as Void {
+        idle.armMenu(MENU_IDLE_MS, method(:onMenuIdle));
+    }
+
+    //! An action in our menu (a choice, paging past its end, "No" to its question): the menu is in use - the idle
+    //! time stands still again and the limit starts again. Not away, where the idle time covers the menu, nor
+    //! under "Exit?", whose countdown goes on
+    function onMenuUsed() as Void {
+        if (_covered && !_inBackground && !_askingExit) {
+            armMenuLimit();  // the same timer: the idle time stops with it
+        }
+    }
+
+    //! The menu's limit ran out: the app's idle time runs under the menu - not during a command or a pairing going
+    //! on, which have none (a command's end starts the limit again)
+    function onMenuIdle() as Void {
+        if (!_covered) {
+            return;  // the menu is gone already: its idle time started when it closed
+        }
+        if (idleAllowed()) {
+            idle.arm(Settings.idleExitMs());
         }
     }
 
@@ -1157,8 +1253,15 @@ class Conversation {
     }
 
     private function armIdleExit(ms as Number) as Void {
+        if (_askingExit) {
+            return;  // "Exit?" is up: its countdown goes on - starting the idle time over would undo the 10 s it says
+        }
         if (_covered && !_inBackground) {
             _idleWhenShown = true;  // starts when the menu closes
+            if (!idle.menu && !idle.armed) {
+                armMenuLimit();  // and the menu has its limit (after "No" to a question over it, say) - unless its
+                                 // limit ran out and the idle time runs under it
+            }
             return;
         }
         // Away from the screen the idle time runs even under our menu - the app closes in the background as
@@ -1170,12 +1273,26 @@ class Conversation {
     //! The countdown before closing on idle starts: it covers a popup, and the view puts up the
     //! watch's own question (`onAskExit`) - its yes / no come back to answerExit
     function onIdleWarning() as Void {
+        if (_askingExit) {
+            return;  // the question is up already: not a second one over it
+        }
         popup = "";
         buzz(BUZZ_WARNING);
         _askingExit = true;
         var ask = onAskExit;
         if (ask != null) {
             ask.invoke();
+        }
+    }
+
+    //! Each second of "Exit?"'s countdown: a question gone with no answer - BACK on it, which tells the app
+    //! nothing - is taken as "No" (over our menu nothing else would notice; over the app's own view its onShow does)
+    function onCountdownTick() as Void {
+        var gone = exitQuestionGone;
+        // Not away: BACK cannot be pressed there, and a question the watch did not put up while away must not read
+        // as gone - the countdown closes the app, as it said
+        if (_askingExit && !_inBackground && gone != null && gone.invoke()) {
+            answerExit(false);
         }
     }
 
@@ -1195,6 +1312,9 @@ class Conversation {
         if (yes) {
             idle.exit();
         } else {
+            // The countdown stops; the idle time starts again - at once, or (under our menu on screen) after the
+            // menu's limit, which runs whatever the state (a pairing or a command has no idle time of its own)
+            stopIdle();
             armIdle();
             WatchUi.requestUpdate();
         }

@@ -11,7 +11,7 @@ module Settings {
 
     //! The same as the version in manifest.xml (tools/build.sh release checks it): shown in the menu and
     //! sent to Home Assistant, whose watch card shows it
-    const APP_VERSION = "1.7.5";
+    const APP_VERSION = "1.7.6";
 
     function number(key as String, fallback as Number) as Number {
         var value = Application.Properties.getValue(key);

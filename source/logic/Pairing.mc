@@ -45,6 +45,11 @@ class Pairing {
     // The confirming ping on its way: given up when the app closes (not when it goes away - Home Assistant
     // stores the watch only on it), so it is not sent again
     private var _confirmRequest as AnswerRequest?;
+    // Paused while it went on (the background, or begun there): back on screen it goes on. One that gave up or
+    // stopped on an error waits for START, under its note
+    private var _resumeOnReturn as Boolean = false;
+    //! The pairing stopped by itself - gave up, or an error asking again does not help: the note stays, the app
+    //! has its idle time
     private var _onGaveUp as Method() as Void;
 
     //! timer: the conversation's wait timer - pairing and a command never wait at the same time,
@@ -65,6 +70,9 @@ class Pairing {
         if (_active && _request != null && Settings.houseUrl().equals(_url)) {
             return;
         }
+        // Started anew - START, a resume, a restart for a new address - not asked again while it goes on (its
+        // retry timer, a poll that found it over): a stale note goes only then
+        var fresh = !_active;
         abandon();
         if (_since == 0) {
             _since = System.getTimer();
@@ -78,7 +86,10 @@ class Pairing {
         _pairId = "";
         _url = Settings.houseUrl();
         if (Settings.houseUrl().length() == 0) {
+            // Nothing to ask without an address: stopped with the note, the app has its idle time; the address
+            // set in the Connect IQ app starts it again (onSettingsChanged), as does START
             setNotice(PAIR_NOTICE_NO_ADDRESS, Settings.text(Rez.Strings.PairNoAddress));
+            stopped();
             WatchUi.requestUpdate();
             return;
         }
@@ -93,9 +104,10 @@ class Pairing {
             WatchUi.requestUpdate();
             return;
         }
-        // What to do shows from the first moment - no passing "connecting" state that flashes by;
-        // "set the address" is stale once there is one
-        if (noticeKind == PAIR_NOTICE_NONE || noticeKind == PAIR_NOTICE_NO_ADDRESS) {
+        // What to do shows from the first moment - no passing "connecting" state that flashes by; "set the
+        // address" is stale once there is one, so is "gave up" or an old error when it starts anew
+        if (noticeKind == PAIR_NOTICE_NONE || noticeKind == PAIR_NOTICE_NO_ADDRESS
+                || (fresh && (noticeKind == PAIR_NOTICE_GAVE_UP || noticeKind == PAIR_NOTICE_ERROR))) {
             setNotice(PAIR_NOTICE_OPEN_IN_HA, Settings.text(Rez.Strings.PairOpenInHa));
         }
         send(method(:onPair));
@@ -106,6 +118,11 @@ class Pairing {
     //! For the tests only: when this pairing began (the cap is minutes, which a test cannot wait)
     function setSince(time as Number) as Void {
         _since = time;
+    }
+
+    //! The pairing goes on - asking the house - not paused, given up or stopped (an error, no address)
+    function isActive() as Boolean {
+        return _active;
     }
 
     //! The address this pairing asks ("" before it starts)
@@ -141,6 +158,16 @@ class Pairing {
         setNotice(PAIR_NOTICE_NONE, "");
     }
 
+    //! Stopped with its note - an error asking again does not help, or no address: START asks again; the app has
+    //! its idle time like an idle app - it closes by itself
+    private function stopped() as Void {
+        stop();
+        // The code goes - it is not polled any more; the note shows, and START asks again
+        code = "";
+        _pairId = "";
+        _onGaveUp.invoke();
+    }
+
     //! Asked long enough: stopped, with a note; START starts it again
     private function giveUp() as Void {
         stop();
@@ -153,6 +180,7 @@ class Pairing {
 
     //! The app went to the background: nothing asks the house until it is back (resume)
     function pause() as Void {
+        _resumeOnReturn = _resumeOnReturn || _active;
         abandon();
         if (_confirmRequest != null) {
             (_confirmRequest as AnswerRequest).abandoned = true;
@@ -162,14 +190,30 @@ class Pairing {
         _timer.stop();
     }
 
-    //! Back from the background: the same pairing goes on (its id is kept on the watch)
+    //! Back from the background: the same pairing goes on (its id is kept on the watch) - only one that went on
+    //! when the app went away, or began there
     function resume() as Void {
+        if (!_resumeOnReturn) {
+            return;
+        }
+        _resumeOnReturn = false;
         if (!_active) {
             begin();
         }
     }
 
+    //! A pairing begun while the app is away starts when it is back
+    function startOnReturn() as Void {
+        _resumeOnReturn = true;
+    }
+
+    //! Back on screen it goes on (resume would start it)
+    function resumesOnReturn() as Boolean {
+        return _resumeOnReturn;
+    }
+
     function stop() as Void {
+        _resumeOnReturn = false;
         abandon();
         _active = false;
         _since = 0;
@@ -198,7 +242,7 @@ class Pairing {
             if (Messages.retryHelps(result)) {
                 _timer.start(method(:begin), CLOSED_RETRY_MS, false);
             } else {
-                stop();
+                stopped();
             }
         }
         WatchUi.requestUpdate();
@@ -239,7 +283,7 @@ class Pairing {
             _onPaired.invoke();
         } else if (!result.ok() && !Messages.retryHelps(result)) {
             setNotice(PAIR_NOTICE_ERROR, Messages.describe(result));
-            stop();
+            stopped();
         } else if (result.ok() || !ended(result)) {
             // Pending, or the connection failed for a moment: the code stays on screen - Home
             // Assistant still shows it, and a key confirmed meanwhile can still be collected

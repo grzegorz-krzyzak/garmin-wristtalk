@@ -23,6 +23,7 @@ class AssistView extends WatchUi.View {
     private var _layout as Layout;       // where everything goes on this watch's screen
     private var _startHint as BitmapResource;   // the watch's own START hint, loaded once
     private var _commandsSeen as Number = 0;
+    private var _exitQuestion as WatchUi.Confirmation?;  // the "Exit?" put up last
 
     function initialize(conversation as Conversation, scroller as Scroller) {
         View.initialize();
@@ -31,12 +32,37 @@ class AssistView extends WatchUi.View {
         _c = conversation;
         _scroller = scroller;
         _c.onAskExit = method(:askExit);
+        _c.exitQuestionGone = method(:exitQuestionGone);
     }
 
     //! Before closing on idle: the watch's own yes / no question, not a screen of ours - its marks,
     //! buttons and touch are the watch's, on every model
     function askExit() as Void {
-        WatchUi.pushView(new WatchUi.Confirmation(_c.exitQuestion()), new ExitDelegate(_c), WatchUi.SLIDE_IMMEDIATE);
+        _exitQuestion = null;  // first: no earlier question stays recorded, whatever throws below
+        var question = new WatchUi.Confirmation(_c.exitQuestion());
+        WatchUi.pushView(question, new ExitDelegate(_c), WatchUi.SLIDE_IMMEDIATE);
+        _exitQuestion = question;  // only one the watch took
+    }
+
+    //! The "Exit?" put up has gone back to what the app knows is under it: our menu, or the "Pair again?" over it
+    //! (over the app's own view, onShow tells it). Anything else the watch says - another object, nothing, an
+    //! error - counts as the question still up: the countdown closes the app, as the question says, rather than
+    //! a mistaken "No" keeping it open. Only a question the watch took
+    function exitQuestionGone() as Boolean {
+        var question = _exitQuestion;
+        if (question == null) {
+            return false;
+        }
+        try {
+            var top = WatchUi.getCurrentView()[0];
+            if (top == null || top == question) {
+                return false;
+            }
+            var pair = AppMenu.pairQuestion;
+            return top instanceof WatchUi.Menu2 || (pair != null && top == pair);
+        } catch (e) {
+            return false;
+        }
     }
 
     function onShow() as Void {

@@ -14,6 +14,9 @@ class Player {
     // A stopped stream's "stopped" comes late - after the next one started (seen on the fēnix 8):
     // it is counted when the stream is replaced and that many "stopped" are taken for it
 
+    //! The watch's audio output (a fake in the unit tests)
+    var out as AudioOut = new AudioOut();
+
     private var _onDone as Method(ok as Boolean) as Void or Null;
     private var _source as VoiceSource?;
     private var _playing as Boolean = false;
@@ -37,8 +40,8 @@ class Player {
             // A detached voice's "stopped" may come after this one started: taken for that one
             _replacedStops = _detached ? 1 : 0;
             _detached = false;
-            Audio.Output.registerStateChangeHandler(method(:onState));
-            Audio.Output.setVolume(volume);
+            out.onState(method(:onState));
+            out.setVolume(volume);
             if (whole) {
                 playWhole(data);
             } else {
@@ -77,18 +80,18 @@ class Player {
 
     //! Where the playing is in the current stream (ms)
     function position() as Number {
-        return _playing ? Audio.Output.getPosition() : 0;
+        return _playing ? out.position() : 0;
     }
 
     function pause() as Void {
         if (_playing) {
-            Audio.Output.pause();
+            out.pause();
         }
     }
 
     function resume() as Void {
         if (_playing) {
-            Audio.Output.resume();
+            out.resume();
         }
     }
 
@@ -100,7 +103,7 @@ class Player {
         var finished = _source != null && (_source as VoiceSource).finishing;
         _replacedStops++;
         try {
-            Audio.Output.stop();
+            out.stop();
             play(data, finished);
         } catch (e) {
             failed();
@@ -117,7 +120,7 @@ class Player {
         if (_playing) {
             _playing = false;
             try {
-                Audio.Output.stop();
+                out.stop();
             } catch (e) {
                 // already refusing: nothing more to stop
             }
@@ -139,7 +142,7 @@ class Player {
         _source = null;
         if (_playing) {
             _playing = false;
-            Audio.Output.stop();
+            out.stop();
         }
     }
 
@@ -150,18 +153,23 @@ class Player {
         builder.append(data);
         _source = null;
         _playing = true;
-        Audio.Output.play(builder.complete(), 0);
+        out.play(builder.complete());
     }
 
     private function play(data as ByteArray, finished as Boolean) as Void {
-        var source = new VoiceSource(BUFFER, method(:onSourceError));
+        var source = newSource();
         source.add(data);
         if (finished) {
             source.finish();
         }
         _source = source;
         _playing = true;
-        Audio.Output.play(source, 0);
+        out.play(source);
+    }
+
+    //! A stream for the voice (a test puts one in that refuses)
+    function newSource() as VoiceSource {
+        return new VoiceSource(BUFFER, method(:onSourceError));
     }
 
     //! The stream failed (its own error, or handing it data threw): the sound stops, the voice ends as failed -
@@ -201,7 +209,7 @@ class Player {
     private function release() as Void {
         _onDone = null;
         try {
-            Audio.Output.registerStateChangeHandler(null);
+            out.onState(null);
         } catch (e) {
             // the audio system already refusing: nothing more to let go
         }
@@ -259,6 +267,11 @@ class VoiceSource extends Audio.Output.StreamingAudioSource {
         _onError.invoke(self);
     }
 
+    //! The player takes the bytes (a test makes it refuse)
+    function take(buffer as ByteArray) as Number {
+        return append(buffer);
+    }
+
     //! As much as the player takes - only that much is copied, not the rest each time (a large
     //! piece is handed over in many calls while it plays); the end once everything is taken
     private function hand(room as Number) as Void {
@@ -267,7 +280,7 @@ class VoiceSource extends Audio.Output.StreamingAudioSource {
             var left = piece.size() - _taken;
             if (left > 0) {
                 var count = left < room ? left : room;
-                var given = append(_taken == 0 && count == piece.size() ? piece : piece.slice(_taken, _taken + count));
+                var given = take(_taken == 0 && count == piece.size() ? piece : piece.slice(_taken, _taken + count));
                 _taken += given;
                 room -= given;
                 if (given < count) {

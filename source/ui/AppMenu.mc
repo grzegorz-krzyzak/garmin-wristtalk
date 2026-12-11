@@ -6,6 +6,9 @@ import Toybox.WatchUi;
 //! and the app's version (to read only)
 module AppMenu {
 
+    //! "Pair again?" put up over the menu last - the view tells it from the watch's own questions
+    var pairQuestion as WatchUi.Confirmation? = null;
+
     function build(conversation as Conversation) as WatchUi.Menu2 {
         var menu = new WatchUi.Menu2({ :title => Settings.text(Rez.Strings.AppName) });
         if (Capabilities.hasSpeaker()) {
@@ -30,14 +33,28 @@ class AppMenuDelegate extends WatchUi.Menu2InputDelegate {
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
+        _conversation.onMenuUsed();
         if (item.getId() == :textOnly) {
             // The switch flips in place and the menu stays, as in Garmin's own menus; BACK closes it
             _conversation.setTextOnly((item as WatchUi.ToggleMenuItem).isEnabled());
         } else if (item.getId() == :pairAgain) {
             // The question over the menu: NO comes back to the menu, as in Garmin's own menus
-            WatchUi.pushView(new WatchUi.Confirmation(Settings.text(Rez.Strings.PairAgainQuestion)),
-                new PairAgainDelegate(_conversation), WatchUi.SLIDE_IMMEDIATE);
+            var question = new WatchUi.Confirmation(Settings.text(Rez.Strings.PairAgainQuestion));
+            AppMenu.pairQuestion = null;
+            WatchUi.pushView(question, new PairAgainDelegate(_conversation), WatchUi.SLIDE_IMMEDIATE);
+            AppMenu.pairQuestion = question;
         }
+    }
+
+    //! Paging past the menu's end is an action too (its limit starts again); the menu does what it does
+    function onNextPage() as Boolean {
+        _conversation.onMenuUsed();
+        return false;
+    }
+
+    function onPreviousPage() as Boolean {
+        _conversation.onMenuUsed();
+        return false;
     }
 }
 
@@ -56,6 +73,8 @@ class PairAgainDelegate extends WatchUi.ConfirmationDelegate {
         if (response == WatchUi.CONFIRM_YES) {
             _conversation.pairAgain();
             WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        } else {
+            _conversation.onMenuUsed();  // back to the menu: its limit starts again
         }
         return true;
     }
