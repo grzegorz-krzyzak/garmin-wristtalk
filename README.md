@@ -1,4 +1,4 @@
-# WristTalk - voice assistant for Home Assistant on a Garmin watch
+# WristTalk - voice assistant for Home Assistant on your Garmin watch
 
 A Connect IQ app: press START, say a command, see it and the reply as chat bubbles and hear the
 reply from the watch speaker. The command goes to an Assist pipeline of your Home Assistant through
