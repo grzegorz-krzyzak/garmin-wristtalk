@@ -6,6 +6,10 @@ the **WristTalk integration** ([ha-wristtalk](https://github.com/grzegorz-krzyza
 which has to be installed first. The middle number of the version is the protocol the app and the
 integration speak: the app 1.7.x needs the integration 1.7.0 or newer.
 
+**Demo video** (1:13):
+
+[![WristTalk - voice assistant for Home Assistant on your Garmin watch (fēnix 8 demo)](https://i.ytimg.com/vi/AdsfpHO5YB4/maxresdefault.jpg)](https://youtu.be/AdsfpHO5YB4)
+
 **A personal, non-commercial hobby project by a private individual.** Not affiliated with or endorsed by
 the Open Home Foundation, Home Assistant or Garmin.
 Requires a Home Assistant server reachable over HTTPS with a trusted certificate (for example Home
