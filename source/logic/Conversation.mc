@@ -710,12 +710,22 @@ class Conversation {
 
     //! "Recognising" or "Thinking" with no answer from the house for NO_ANSWER_MS: a connection
     //! error START may fix; the second in a row says to reopen the app (what helped on the watch).
-    //! From the ticks; `now` from the caller, so the tests need not wait
+    //! "Thinking" past ANSWER_CAP_MS while the house still answers is a slow command, not a lost
+    //! house: the command may have run, so no "try again" (it could run twice) - START still takes the
+    //! next command. From the ticks;
+    //! `now` from the caller, so the tests need not wait
     function checkAnswers(now as Number) as Void {
         if (state != STATE_RECOGNIZING && state != STATE_SENDING) {
             return;
         }
-        if (now - _answeredAt <= NO_ANSWER_MS && (_answerUntil == 0 || now < _answerUntil)) {
+        var answering = now - _answeredAt <= NO_ANSWER_MS;
+        if (answering && (_answerUntil == 0 || now < _answerUntil)) {
+            return;
+        }
+        if (answering && state == STATE_SENDING) {
+            _noAnswers = 0;  // the connection works: the count of lost houses starts again
+            fail(Settings.text(Rez.Strings.ErrSlow), true);
+            errorHint = Settings.text(Rez.Strings.SlowHint);
             return;
         }
         _noAnswers++;

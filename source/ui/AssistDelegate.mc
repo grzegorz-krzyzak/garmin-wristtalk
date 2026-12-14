@@ -49,7 +49,7 @@ class AssistDelegate extends WatchUi.BehaviorDelegate {
         return _conversation.onBack();
     }
 
-    //! Hold UP: the menu - "Text only" and "Pair again" (the Garmin way: hold UP = menu)
+    //! Hold UP: the menu - "Text only", the reply volume and "Pair again" (the Garmin way: hold UP = menu)
     function onMenu() as Boolean {
         // Marked before it shows: the hide that follows is the menu's, not the system's
         _conversation.onCovered();

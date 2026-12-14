@@ -4,7 +4,7 @@ import Toybox.Lang;
 import Toybox.Test;
 
 // The watch face complication's text from the settings: the owner's text as typed, cut at 12
-// characters, empty = the icon alone.
+// characters, empty = the icon alone. The reply volume chosen in the menu.
 
 (:test)
 function theComplicationTextIsTheOwnersUpToTwelveCharacters(logger as Test.Logger) as Boolean {
@@ -25,5 +25,49 @@ function theComplicationTextIsTheOwnersUpToTwelveCharacters(logger as Test.Logge
     Test.assertEqual(empty, "");
     // Typed as is - no letters replaced
     Test.assertEqual(polish, "Mów do domu");
+    return true;
+}
+
+(:test)
+function theStoredVolumeLevelIsThePlayersVolume(logger as Test.Logger) as Boolean {
+    var kept = Settings.volumeLevel();
+    var levels = [] as Array<Number>;
+    for (var level = 0; level <= 2; level++) {
+        Settings.setVolumeLevel(level);
+        levels.add(Settings.volumeLevel());
+        levels.add(Settings.volume());
+    }
+    // A value no menu sets (an old or broken store): Medium
+    Application.Properties.setValue("volume", 7);
+    var broken = Settings.volumeLevel();
+    var brokenVolume = Settings.volume();
+    Settings.setVolumeLevel(kept);
+    Test.assertEqual(levels.toString(), [0, 40, 1, 70, 2, 95].toString());
+    Test.assertEqual(broken, 1);
+    Test.assertEqual(brokenVolume, 70);
+    return true;
+}
+
+(:test)
+function theMenuShowsTheVolumeLevel(logger as Test.Logger) as Boolean {
+    var kept = Settings.volumeLevel();
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    Settings.setVolumeLevel(2);
+    var menu = AppMenu.build(c);
+    var at = menu.findItemById(:volume);
+    var label = at >= 0 ? menu.getItem(at).getSubLabel() : null;
+    var levels = AppMenu.buildVolume();
+    var names = [] as Array<String?>;
+    for (var i = 0; i < 3; i++) {
+        names.add(levels.getItem(i).getLabel());
+        Test.assertEqual(levels.getItem(i).getId(), i);
+    }
+    Settings.setVolumeLevel(kept);
+    ConversationTests.tearDown(c);
+    Test.assert(at >= 0);
+    Test.assertEqual(label, Settings.text(Rez.Strings.VolumeLoud));
+    Test.assertEqual(names.toString(), [Settings.text(Rez.Strings.VolumeQuiet), Settings.text(Rez.Strings.VolumeMedium),
+        Settings.text(Rez.Strings.VolumeLoud)].toString());
     return true;
 }

@@ -21,19 +21,19 @@ watches in the list have the same hardware and screen. More models will follow.
 
 ## Use
 
-1. In Home Assistant: WristTalk -> **Add watch**. Set the house address it shows in the app's
+1. In Home Assistant: WristTalk -> **Add watch**. Set the Home Assistant address it shows in the app's
    settings in the Connect IQ app on the phone.
 2. Open WristTalk on the watch: it shows a pairing code. Type it in Home Assistant.
 3. Open the app from the glance list (DOWN, START), or hold WristTalk on a watch face that shows it
    (Face It, Connect IQ faces that take other apps' complications), and speak. START ends the command
-   early, BACK cancels, UP/DOWN scroll the conversation, hold UP opens the menu (text only, pair again,
-   the version).
+   early, BACK cancels, UP/DOWN scroll the conversation, hold UP opens the menu (text only, reply volume,
+   pair again, the version).
 
 The watch can do everything you exposed to Assist in Home Assistant, also over the internet: turn on
 the watch's passcode, and delete a lost watch in Home Assistant (its key stops working at once).
 
-Settings in the Connect IQ app: house address, listen as soon as it opens, after a reply
-(wait for START / keep listening), reply (voice and text / text only), volume,
+Settings in the Connect IQ app: Home Assistant address, listen as soon as it opens, after a reply
+(wait for START / keep listening), reply (voice and text / text only),
 vibration, close when idle, the watch face text (up to 12 characters; empty: the icon alone), and a
 link to the help page.
 
@@ -64,7 +64,7 @@ tools/build.sh test     # unit tests (Run No Evil) in the simulator
 tools/build.sh release  # strict type check, no debug information, bin/wristtalk.iq
 ```
 
-For the simulator, put your house address in `.dev-house-url` (ignored by git): the dev build uses
+For the simulator, put your Home Assistant address in `.dev-house-url` (ignored by git): the dev build uses
 it as the default. The dev build closes after 5 minutes without input; started with
 `tools/build.sh start`, what the simulator prints goes to `bin/simulator.log`.
 
@@ -80,7 +80,7 @@ it as the default. The dev build closes after 5 minutes without input; started w
 
 ## Contact & support
 
-- **Something not working?** [Report it on GitHub](https://github.com/grzegorz-krzyzak/ha-wristtalk/issues) - one place for the watch app and the integration. Do not paste your house address.
+- **Something not working?** [Report it on GitHub](https://github.com/grzegorz-krzyzak/ha-wristtalk/issues) - one place for the watch app and the integration. Do not paste your Home Assistant address.
 - **No GitHub account, a question or an idea?** Write to [wristtalk.app@gmail.com](mailto:wristtalk.app@gmail.com).
 - **WristTalk is free.** If it is useful to you, you can support it on [GitHub Sponsors](https://github.com/sponsors/grzegorz-krzyzak).
 

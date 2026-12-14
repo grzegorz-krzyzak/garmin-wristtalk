@@ -5,13 +5,14 @@ import Toybox.Math;
 import Toybox.System;
 import Toybox.WatchUi;
 
-//! The app settings (the Connect IQ app on the phone; "text only" also by holding UP) and the pairing
+//! The app settings (the Connect IQ app on the phone; "text only" also by holding UP, the reply volume only
+//! there) and the pairing
 //! kept on the watch (the key, the address it belongs to).
 module Settings {
 
     //! The same as the version in manifest.xml (tools/build.sh release checks it): shown in the menu and
     //! sent to Home Assistant, whose watch card shows it
-    const APP_VERSION = "1.7.6";
+    const APP_VERSION = "1.7.7";
 
     function number(key as String, fallback as Number) as Number {
         var value = Application.Properties.getValue(key);
@@ -57,8 +58,19 @@ module Settings {
     //! The reply's volume for the player (0-100): Quiet, Medium, Loud - Medium at 60 was too quiet on the
     //! fēnix 8; Loud stays at 95, as heard since 1.6 - a margin below the player's full, where a speaker may distort
     function volume() as Number {
-        var level = number("volume", 1);
+        var level = volumeLevel();
         return level == 0 ? 40 : (level == 2 ? 95 : 70);
+    }
+
+    //! The level chosen in the app's menu: 0 = Quiet, 1 = Medium, 2 = Loud (also what the phone setting
+    //! stored before 1.7.7 - the same property, so it carries over)
+    function volumeLevel() as Number {
+        var level = number("volume", 1);
+        return level < 0 || level > 2 ? 1 : level;
+    }
+
+    function setVolumeLevel(level as Number) as Void {
+        Application.Properties.setValue("volume", level);
     }
 
     // The shortest idle time of the setting: with less, "Exit?" would be up longer than the quiet before

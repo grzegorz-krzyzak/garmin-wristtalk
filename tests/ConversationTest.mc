@@ -1616,6 +1616,7 @@ function answersOnTheWayDoNotMoveTheReplyDeadline(logger as Test.Logger) as Bool
         client.answer(RESULT_OK, 200, { "state" => "waiting" });
     }
     Test.assertEqual(c.state, STATE_SENDING);
+    var replyPoll = client.pending[client.pending.size() - 1];
     // The last "waiting" a second ago - not the no-answer case; only the deadline can end it
     c.setAnsweredAt(start + 58000);
     c.checkAnswers(start + 59000);
@@ -1623,6 +1624,48 @@ function answersOnTheWayDoNotMoveTheReplyDeadline(logger as Test.Logger) as Bool
     c.setAnsweredAt(start + 59500);
     c.checkAnswers(start + 60100);
     Test.assertEqual(c.state, STATE_ERROR);
+    // The house still answers: a slow command, not a lost house - it may have run, so no "try again"
+    // but why it is not confirmed; START takes the next command
+    Test.assertEqual(c.error, Settings.text(Rez.Strings.ErrSlow));
+    Test.assertEqual(c.errorHint, Settings.text(Rez.Strings.SlowHint));
+    Test.assert(c.canRetry);
+    // The reply comes after all (Home Assistant finished at 75 s): given up, it changes nothing
+    replyPoll.invoke(new Result(RESULT_OK, 200, { "reply" => "late", "audio" => false }));
+    Test.assertEqual(c.state, STATE_ERROR);
+    Test.assertEqual(c.error, Settings.text(Rez.Strings.ErrSlow));
+    Test.assertEqual(c.reply, "");
+    ConversationTests.tearDown(c);
+    return true;
+}
+
+(:test)
+function aSlowCommandIsNotALostHouse(logger as Test.Logger) as Boolean {
+    // A slow command shows the connection works: the count towards "reopen the app" starts again
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    var client = t[1] as FakeClient;
+    ConversationTests.open(c, client);
+    c.onAudioData([1]b);
+    client.answer(RESULT_OK, 200, { "state" => "heard", "heard" => "a" });
+    var start = System.getTimer();
+    c.checkAnswers(start + 15100);
+    Test.assertEqual(c.error, Settings.text(Rez.Strings.ErrTimeout));
+    c.onSelect();
+    c.onAudioData([1]b);
+    client.pending = [client.pending[client.pending.size() - 1]];
+    client.answer(RESULT_OK, 200, { "state" => "heard", "heard" => "b" });
+    start = System.getTimer();
+    c.setAnsweredAt(start + 59500);
+    c.checkAnswers(start + 60100);
+    Test.assertEqual(c.error, Settings.text(Rez.Strings.ErrSlow));
+    // The next lost house is the first again
+    c.onSelect();
+    c.onAudioData([1]b);
+    client.pending = [client.pending[client.pending.size() - 1]];
+    client.answer(RESULT_OK, 200, { "state" => "heard", "heard" => "c" });
+    c.checkAnswers(System.getTimer() + 15100);
+    Test.assertEqual(c.error, Settings.text(Rez.Strings.ErrTimeout));
+    Test.assertEqual(c.errorHint, Settings.text(Rez.Strings.StartToRetry));
     ConversationTests.tearDown(c);
     return true;
 }

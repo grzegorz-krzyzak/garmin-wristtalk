@@ -43,9 +43,11 @@
     <string id="CancelNotConfirmed">Brak potwierdzenia anulowania</string>
     <string id="Stopped">Głos zatrzymany</string>
     <string id="ErrNoPhone">Brak połączenia z telefonem.</string>
-    <string id="ErrTimeout">Dom nie odpowiada - spróbuj za chwilę.</string>
+    <string id="ErrTimeout">Home Assistant nie odpowiada - spróbuj za chwilę.</string>
+    <string id="ErrSlow">Brak potwierdzenia wykonania</string>
+    <string id="SlowHint">Home Assistant odpowiada zbyt długo</string>
     <string id="ErrTooLong">Komenda za długa - powiedz krócej.</string>
-    <string id="ErrRejected">Dom nie przyjął komendy ($1$).</string>
+    <string id="ErrRejected">Home Assistant nie przyjął komendy ($1$).</string>
     <string id="ErrNotReady">Home Assistant nie może teraz przyjąć komendy - spróbuj za chwilę.</string>
     <string id="ErrSttFailed">Rozpoznawanie mowy w Home Assistant nie działa.</string>
     <string id="ErrConnection">Błąd połączenia ($1$).</string>
@@ -57,11 +59,11 @@
     <string id="ComplicationTextTitle">Tekst na tarczy</string>
     <string id="ComplicationTextPrompt">Pokazywany obok ikony WristTalk na tarczy zegarka (Face It i niektóre tarcze Connect IQ). Do 12 znaków; puste pole - sama ikona.</string>
     <string id="ComplicationTextError">Najwyżej 12 znaków</string>
-    <string id="HouseUrlTitle">Adres domu</string>
+    <string id="HouseUrlTitle">Adres Home Assistant</string>
     <string id="HouseUrlError">Adres musi zaczynać się od https:// i wskazywać twój Home Assistant</string>
     <string id="HouseUrlPrompt">Adres https:// z integracji WristTalk w Home Assistant</string>
     <string id="PairAgain">Sparuj ponownie</string>
-    <string id="PairAgainQuestion">Sparować ponownie z domem?</string>
+    <string id="PairAgainQuestion">Sparować ponownie z Home Assistant?</string>
     <string id="Version">Wersja</string>
     <string id="PairTitle">Parowanie</string>
     <string id="PairConfirmInHa">Wpisz ten kod w Home Assistant</string>
@@ -69,13 +71,13 @@
     <string id="PairOpenInHaHint">WristTalk</string>
     <string id="PairAddWatchButton">+ Dodaj zegarek</string>
     <string id="PairGaveUp">Parowanie przerwane - naciśnij START, aby spróbować ponownie</string>
-    <string id="PairNoAddress">Wpisz adres domu w ustawieniach WristTalk w aplikacji Connect IQ</string>
+    <string id="PairNoAddress">Wpisz adres Home Assistant w ustawieniach WristTalk w aplikacji Connect IQ</string>
     <string id="PairDone">Sparowano</string>
     <string id="ErrTooMany">Za dużo komend - chwila przerwy.</string>
     <string id="ErrBusy">Poprzednia komenda jeszcze trwa.</string>
     <string id="ErrUpdateApp">Zaktualizuj WristTalk na zegarku.</string>
     <string id="ErrUpdateIntegration">Zaktualizuj integrację WristTalk w Home Assistant.</string>
-    <string id="ErrHttps">Adres domu musi zaczynać się od https://</string>
+    <string id="ErrHttps">Adres Home Assistant musi zaczynać się od https://</string>
     <string id="NewConversation">Nowa rozmowa</string>
     <string id="ModelName">Zegarek Garmin</string>
 </strings>
