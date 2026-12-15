@@ -5,7 +5,7 @@
     <property id="listenOnOpen" type="boolean">true</property>
     <!-- After a reply: 0 = wait for START, 1 = listen again (conversation mode) -->
     <property id="afterReply" type="number">0</property>
-    <!-- Reply: 0 = voice and text, 1 = text only (also the quick switch in the watch menu) -->
+    <!-- Reply: 0 = voice and text, 1 = text only (set in the watch menu only, since 1.7.8) -->
     <property id="replyMode" type="number">0</property>
     <!-- Reply volume: 0 = quiet, 1 = medium, 2 = loud (set in the watch menu only, since 1.7.7) -->
     <property id="volume" type="number">1</property>

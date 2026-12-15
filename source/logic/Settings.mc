@@ -5,14 +5,14 @@ import Toybox.Math;
 import Toybox.System;
 import Toybox.WatchUi;
 
-//! The app settings (the Connect IQ app on the phone; "text only" also by holding UP, the reply volume only
-//! there) and the pairing
+//! The app settings (the Connect IQ app on the phone; "text only" and the reply volume only in the menu,
+//! hold UP) and the pairing
 //! kept on the watch (the key, the address it belongs to).
 module Settings {
 
     //! The same as the version in manifest.xml (tools/build.sh release checks it): shown in the menu and
     //! sent to Home Assistant, whose watch card shows it
-    const APP_VERSION = "1.7.7";
+    const APP_VERSION = "1.7.8";
 
     function number(key as String, fallback as Number) as Number {
         var value = Application.Properties.getValue(key);

@@ -4,9 +4,6 @@
     <string id="AfterReplyTitle">Po odpowiedzi</string>
     <string id="AfterReplyWait">Czekaj na START</string>
     <string id="AfterReplyListen">Słuchaj dalej (rozmowa)</string>
-    <string id="ReplyModeTitle">Odpowiedź</string>
-    <string id="ReplyVoiceText">Głos i tekst</string>
-    <string id="ReplyTextOnly">Tylko tekst</string>
     <string id="VolumeTitle">Głośność odpowiedzi</string>
     <string id="VolumeQuiet">Cicho</string>
     <string id="VolumeMedium">Średnio</string>

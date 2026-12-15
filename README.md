@@ -32,10 +32,9 @@ watches in the list have the same hardware and screen. More models will follow.
 The watch can do everything you exposed to Assist in Home Assistant, also over the internet: turn on
 the watch's passcode, and delete a lost watch in Home Assistant (its key stops working at once).
 
-Settings in the Connect IQ app: Home Assistant address, listen as soon as it opens, after a reply
-(wait for START / keep listening), reply (voice and text / text only),
-vibration, close when idle, the watch face text (up to 12 characters; empty: the icon alone), and a
-link to the help page.
+Settings in the Connect IQ app: Home Assistant address, listen as soon as it opens, after a reply (wait
+for START / keep listening), vibration, close when idle, the watch face text (up to 12 characters; empty:
+the icon alone), and a link to the help page.
 
 The conversation language (speech-to-text, agent, voice) is the one of the Assist pipeline chosen
 for the watch in Home Assistant; the watch language sets only the app's own texts (English and
