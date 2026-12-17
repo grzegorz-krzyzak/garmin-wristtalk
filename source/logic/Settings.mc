@@ -10,10 +10,6 @@ import Toybox.WatchUi;
 //! kept on the watch (the key, the address it belongs to).
 module Settings {
 
-    //! The same as the version in manifest.xml (tools/build.sh release checks it): shown in the menu and
-    //! sent to Home Assistant, whose watch card shows it
-    const APP_VERSION = "1.7.8";
-
     function number(key as String, fallback as Number) as Number {
         var value = Application.Properties.getValue(key);
         return value instanceof Number ? value : fallback;
@@ -71,6 +67,17 @@ module Settings {
 
     function setVolumeLevel(level as Number) as Void {
         Application.Properties.setValue("volume", level);
+    }
+
+    //! The menu's "Vibration" switch: on unless switched off. Kept where the phone's list kept it
+    //! (before 1.7.9: 0 "Full", 1 "Minimal", 2 "Off") - a stored 0 or 1 is on, so nobody loses
+    //! vibration with the update; the switch writes 1 or 2
+    function vibrationOn() as Boolean {
+        return number("vibration", 1) != 2;
+    }
+
+    function setVibrationOn(on as Boolean) as Void {
+        Application.Properties.setValue("vibration", on ? 1 : 2);
     }
 
     // The shortest idle time of the setting: with less, "Exit?" would be up longer than the quiet before

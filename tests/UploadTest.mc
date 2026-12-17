@@ -122,7 +122,7 @@ class ChunkPhone {
 function aChunkTimingOutIsSentAgainUnlessAbandoned(logger as Test.Logger) as Boolean {
     var t = ConversationTests.setUp(true);
     var phone = new ChunkPhone();
-    var client = new HaClient(Settings.APP_VERSION);
+    var client = new HaClient(APP_VERSION);
     client.transport = phone.method(:send);
     var got = new UploadAnswers();
     var upload = new Upload(client, 2, 3, 10000, got.method(:onAnswer));

@@ -2,6 +2,7 @@
 import Toybox.Application;
 import Toybox.Lang;
 import Toybox.Test;
+import Toybox.WatchUi;
 
 // The watch face complication's text from the settings: the owner's text as typed, cut at 12
 // characters, empty = the icon alone. The reply volume chosen in the menu.
@@ -69,5 +70,28 @@ function theMenuShowsTheVolumeLevel(logger as Test.Logger) as Boolean {
     Test.assertEqual(label, Settings.text(Rez.Strings.VolumeLoud));
     Test.assertEqual(names.toString(), [Settings.text(Rez.Strings.VolumeQuiet), Settings.text(Rez.Strings.VolumeMedium),
         Settings.text(Rez.Strings.VolumeLoud)].toString());
+    return true;
+}
+
+(:test)
+function theMenusVibrationSwitchFollowsTheSettingAfterTheVolume(logger as Test.Logger) as Boolean {
+    var kept = Settings.vibrationOn();
+    var t = ConversationTests.setUp(true);
+    var c = t[0] as Conversation;
+    Settings.setVibrationOn(false);
+    var menu = AppMenu.build(c);
+    var at = menu.findItemById(:vibration);
+    var off = at >= 0 ? (menu.getItem(at) as WatchUi.ToggleMenuItem).isEnabled() : null;
+    var volumeAt = menu.findItemById(:volume);
+    var versionAt = menu.findItemById(:version);
+    Settings.setVibrationOn(true);
+    var on = (AppMenu.build(c).getItem(at) as WatchUi.ToggleMenuItem).isEnabled();
+    Settings.setVibrationOn(kept);
+    ConversationTests.tearDown(c);
+    // Every watch WristTalk runs on vibrates: the switch is there, right after the volume, before the version
+    Test.assertEqual(at, volumeAt + 1);
+    Test.assert(at < versionAt);
+    Test.assertEqual(off, false);
+    Test.assertEqual(on, true);
     return true;
 }

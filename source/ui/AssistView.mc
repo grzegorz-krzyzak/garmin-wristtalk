@@ -116,7 +116,7 @@ class AssistView extends WatchUi.View {
             // Where, then the button as Home Assistant draws it: "+ Add watch" in a rounded frame
             dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
             dc.drawText(cx, l.pairOpenHintY, font, Settings.text(Rez.Strings.PairOpenInHaHint), Graphics.TEXT_JUSTIFY_CENTER);
-            drawButton(dc, Settings.text(Rez.Strings.PairAddWatchButton), font, l.pairOpenHintY + l.lineHeight + 4);
+            drawButton(dc, Settings.text(Rez.Strings.PairAddWatchButton), font, l.pairOpenHintY + l.lineHeight + l.buttonGap);
         } else if (notice.length() > 0) {
             drawLines(dc, notice, font, l.pairNoticeY, Graphics.COLOR_WHITE);
         }

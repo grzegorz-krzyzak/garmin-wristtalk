@@ -2,6 +2,7 @@ bin/
 *.prg
 *.iq
 source-dev/
+source-version/
 .dev-house-url
 manifest-beta.xml
 beta.jungle

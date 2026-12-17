@@ -11,13 +11,6 @@
             <listEntry value="1">@Strings.AfterReplyListen</listEntry>
         </settingConfig>
     </setting>
-    <setting propertyKey="@Properties.vibration" title="@Strings.VibrationTitle" helpUrl="https://grzegorz-krzyzak.github.io/wristtalk/help/">
-        <settingConfig type="list">
-            <listEntry value="2">@Strings.VibrationOff</listEntry>
-            <listEntry value="1">@Strings.VibrationMinimal</listEntry>
-            <listEntry value="0">@Strings.VibrationFull</listEntry>
-        </settingConfig>
-    </setting>
     <setting propertyKey="@Properties.idleExitS" title="@Strings.IdleExitTitle" helpUrl="https://grzegorz-krzyzak.github.io/wristtalk/help/">
         <settingConfig type="list">
             <listEntry value="30">@Strings.Idle30</listEntry>

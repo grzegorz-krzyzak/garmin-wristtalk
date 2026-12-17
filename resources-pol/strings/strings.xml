@@ -9,9 +9,6 @@
     <string id="VolumeMedium">Średnio</string>
     <string id="VolumeLoud">Głośno</string>
     <string id="VibrationTitle">Wibracje</string>
-    <string id="VibrationFull">Pełne</string>
-    <string id="VibrationMinimal">Minimalne (odpowiedź, błąd)</string>
-    <string id="VibrationOff">Wyłączone</string>
     <string id="IdleExitTitle">Zamknij po bezczynności</string>
     <string id="Idle30">30 s</string>
     <string id="Idle60">1 min</string>

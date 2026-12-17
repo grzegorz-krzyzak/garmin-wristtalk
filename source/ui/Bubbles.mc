@@ -179,8 +179,8 @@ module Bubbles {
                 var tw = dc.getTextWidthInPixels(lines[0], font);
                 var mid = y + lineHeight / 2;
                 var cx = layout.centreX;
-                dc.drawLine(layout.replyLeft, mid, cx - tw / 2 - 6, mid);
-                dc.drawLine(cx + tw / 2 + 6, mid, layout.dividerRight, mid);
+                dc.drawLine(layout.replyLeft, mid, cx - tw / 2 - layout.dividerGap, mid);
+                dc.drawLine(cx + tw / 2 + layout.dividerGap, mid, layout.dividerRight, mid);
             }
         }
     }

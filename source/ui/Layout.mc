@@ -68,6 +68,7 @@ class Layout {
     var bubblePad as Number;       // text from the bubble's edge
     var bubbleRadius as Number;    // the bubble's corners (and the pairing button's)
     var bubbleGap as Number;       // between two bubbles
+    var dividerGap as Number;      // "New conversation" from the thin lines on its sides
     var edgeGap as Number = 2;     // a bubble's corner keeps this far from the round screen's edge
 
     // The "typing" dots: their bubble, the step between the three, a dot's radius
@@ -79,6 +80,7 @@ class Layout {
     // The pairing button's text from its edge, across and down
     var buttonPadX as Number;
     var buttonPadY as Number;
+    var buttonGap as Number;       // the pairing button under the hint above it
 
     // The scroll bar on the left bezel
     var scrollX as Number;
@@ -148,12 +150,14 @@ class Layout {
         bubblePad = px(6 * k);
         bubbleRadius = px(8 * k);
         bubbleGap = px(8 * k);
+        dividerGap = px(6 * k);
         dotsWidth = px(56 * k);
         dotsHeight = px(24 * k);
         dotsStep = px(14 * k);
         dotRadius = px(3 * k);
         buttonPadX = px(12 * k);
         buttonPadY = px(4 * k);
+        buttonGap = px(4 * k);
 
         scrollX = px(width * 0.09);
         scrollTop = px(height * 0.27);

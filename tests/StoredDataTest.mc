@@ -88,7 +88,7 @@ function theStoredSettingsKeepTheirMeaning(logger as Test.Logger) as Boolean {
     var listenOnOpen = Settings.listenOnOpen();
     var listenAfterReply = Settings.listenAfterReply();
     var volume = Settings.volume();
-    var vibration = Settings.number("vibration", 1);
+    var vibration = Settings.vibrationOn();
     var idleExitS = Settings.number("idleExitS", 30);
     Application.Properties.setValue("volume", 0);
     var quiet = Settings.volume();
@@ -100,7 +100,7 @@ function theStoredSettingsKeepTheirMeaning(logger as Test.Logger) as Boolean {
     Test.assertEqual(volume, 95);
     Test.assertEqual(quiet, 40);
     Test.assertEqual(medium, 70);
-    Test.assertEqual(vibration, 0);
+    Test.assertEqual(vibration, true);
     Test.assertEqual(idleExitS, 60);
     return true;
 }
@@ -113,5 +113,29 @@ function aStoredTextOnlyChoiceStays(logger as Test.Logger) as Boolean {
     var textOnly = Settings.textOnly();
     putBack(kept);
     Test.assertEqual(textOnly, true);
+    return true;
+}
+
+(:test)
+function aStoredVibrationStaysOnOrOff(logger as Test.Logger) as Boolean {
+    var kept = keepStored();
+    // The phone's list before 1.7.9: 0 "Full" and 1 "Minimal" are on now - nobody loses vibration with the
+    // update - and 2 "Off" stays off; the menu's switch writes 1 or 2
+    Application.Properties.setValue("vibration", 0);
+    var full = Settings.vibrationOn();
+    Application.Properties.setValue("vibration", 1);
+    var minimal = Settings.vibrationOn();
+    Application.Properties.setValue("vibration", 2);
+    var off = Settings.vibrationOn();
+    Settings.setVibrationOn(true);
+    var switchedOn = Application.Properties.getValue("vibration");
+    Settings.setVibrationOn(false);
+    var switchedOff = Application.Properties.getValue("vibration");
+    putBack(kept);
+    Test.assertEqual(full, true);
+    Test.assertEqual(minimal, true);
+    Test.assertEqual(off, false);
+    Test.assertEqual(switchedOn, 1);
+    Test.assertEqual(switchedOff, 2);
     return true;
 }

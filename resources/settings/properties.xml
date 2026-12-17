@@ -9,7 +9,8 @@
     <property id="replyMode" type="number">0</property>
     <!-- Reply volume: 0 = quiet, 1 = medium, 2 = loud (set in the watch menu only, since 1.7.7) -->
     <property id="volume" type="number">1</property>
-    <!-- 0 = full (start, sent, reply, error), 1 = minimal (reply, error), 2 = off -->
+    <!-- Vibration (the reply ready, the idle warning, an error): 2 = off, else on - 0 and 1 kept from the
+         phone's list before 1.7.9 (full, minimal); set in the watch menu only, since 1.7.9 -->
     <property id="vibration" type="number">1</property>
     <!-- Close after this many seconds without input -->
     <property id="idleExitS" type="number">30</property>

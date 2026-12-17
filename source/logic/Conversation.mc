@@ -574,7 +574,6 @@ class Conversation {
         _client.timing = new CommandTiming(System.getTimer());
         _session = Ids.random();
         _upload.begin(_session, _textOnly);
-        buzz(BUZZ_LISTEN);  // before the microphone opens - not in the recording
         if (!_recorder.start(method(:onAudioData), method(:onRecordingDone))) {
             fail(Settings.text(Rez.Strings.ErrMicStart), true);
             return;
@@ -794,7 +793,6 @@ class Conversation {
             setState(STATE_SENDING, SHOW_WAITING);
             _recorder.stop();
             _waitTimer.stop();
-            buzz(BUZZ_SENT);
             askReply();
         } else if (answer.equals("nothing")) {
             notHeard();
@@ -1340,14 +1338,11 @@ class Conversation {
         answerExit(false);
     }
 
-    //! Vibration cues by the "vibration" setting: 0 full, 1 minimal (reply, error, the countdown -
-    //! the default), 2 off
+    //! The vibration cues (the reply ready, the idle warning, an error) while the menu's "Vibration" is on
     private function buzz(kind as Buzz) as Void {
-        var level = Settings.number("vibration", 1);
-        if (level == 2 || (level == 1 && (kind == BUZZ_LISTEN || kind == BUZZ_SENT))) {
-            return;
+        if (Settings.vibrationOn()) {
+            Haptics.vibrate(kind);
         }
-        Haptics.vibrate(kind);
     }
 
     //! Nothing said or answered yet: the screen shows only "Press START to speak"

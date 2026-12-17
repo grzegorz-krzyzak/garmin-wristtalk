@@ -27,13 +27,13 @@ watches in the list have the same hardware and screen. More models will follow.
 3. Open the app from the glance list (DOWN, START), or hold WristTalk on a watch face that shows it
    (Face It, Connect IQ faces that take other apps' complications), and speak. START ends the command
    early, BACK cancels, UP/DOWN scroll the conversation, hold UP opens the menu (text only, reply volume,
-   pair again, the version).
+   vibration, pair again, the version).
 
 The watch can do everything you exposed to Assist in Home Assistant, also over the internet: turn on
 the watch's passcode, and delete a lost watch in Home Assistant (its key stops working at once).
 
 Settings in the Connect IQ app: Home Assistant address, listen as soon as it opens, after a reply (wait
-for START / keep listening), vibration, close when idle, the watch face text (up to 12 characters; empty:
+for START / keep listening), close when idle, the watch face text (up to 12 characters; empty:
 the icon alone), and a link to the help page.
 
 The conversation language (speech-to-text, agent, voice) is the one of the Assist pipeline chosen
@@ -54,14 +54,18 @@ Polish).
 
 Requirements: Connect IQ SDK 9.3 or newer, a developer key (`~/.connectiq/developer_key.der`, or
 `CIQ_KEY`), Java for the SDK tools. `tools/build.sh` is written for macOS (the SDK's paths there, `open`
-for the simulator); on another system run the same `monkeyc` / `monkeydo` commands it shows.
+for the simulator); on another system run the same `monkeyc` / `monkeydo` commands it shows (after writing
+`source-version/Version.mc` as it does: the version is not in the code).
 
 ```sh
 tools/build.sh dev      # simulator build (bin/wristtalk.prg)
 tools/build.sh run      # dev build, started in the simulator
 tools/build.sh test     # unit tests (Run No Evil) in the simulator
-tools/build.sh release  # strict type check, no debug information, bin/wristtalk.iq
+tools/build.sh release  # no debug information, bin/wristtalk.iq
 ```
+
+The release's id, version and watches are in `flavors/release/`; the build makes its manifest and version in
+`bin/release/` (`manifest.xml` itself has no version).
 
 For the simulator, put your Home Assistant address in `.dev-house-url` (ignored by git): the dev build uses
 it as the default. The dev build closes after 5 minutes without input; started with
@@ -74,7 +78,7 @@ it as the default. The dev build closes after 5 minutes without input; started w
 - `source/net` - the WristTalk protocol client.
 - `source/device` - microphone, speaker, vibration, what the watch can do.
 - `source/ui` - views and drawing.
-- `source-release`, `source-dev` (generated) - build profiles.
+- `source-release`, `source-dev` (generated) - build profiles; `source-version` (generated) - the version.
 - `tests` - unit tests of the logic with fake connection, microphone and speaker.
 
 ## Contact & support

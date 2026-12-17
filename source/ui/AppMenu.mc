@@ -2,8 +2,8 @@
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-//! The app's menu (hold UP): "Text only" where the watch has a speaker, the reply volume, "Pair again"
-//! when paired, and the app's version (to read only)
+//! The app's menu (hold UP): "Text only" where the watch has a speaker, the reply volume, "Vibration"
+//! where the watch vibrates, "Pair again" when paired, and the app's version (to read only)
 module AppMenu {
 
     //! "Pair again?" put up over the menu last - the view tells it from the watch's own questions
@@ -17,10 +17,14 @@ module AppMenu {
         }
         menu.addItem(new WatchUi.MenuItem(Settings.text(Rez.Strings.VolumeTitle), volumeName(Settings.volumeLevel()),
             :volume, {}));
+        if (Capabilities.hasVibration()) {
+            menu.addItem(new WatchUi.ToggleMenuItem(Settings.text(Rez.Strings.VibrationTitle), null,
+                :vibration, Settings.vibrationOn(), {}));
+        }
         if (conversation.canPairAgain()) {
             menu.addItem(new WatchUi.MenuItem(Settings.text(Rez.Strings.PairAgain), null, :pairAgain, {}));
         }
-        menu.addItem(new WatchUi.MenuItem(Settings.text(Rez.Strings.Version), Settings.APP_VERSION, :version, {}));
+        menu.addItem(new WatchUi.MenuItem(Settings.text(Rez.Strings.Version), APP_VERSION, :version, {}));
         return menu;
     }
 
@@ -54,6 +58,9 @@ class AppMenuDelegate extends WatchUi.Menu2InputDelegate {
         if (item.getId() == :textOnly) {
             // The switch flips in place and the menu stays, as in Garmin's own menus; BACK closes it
             _conversation.setTextOnly((item as WatchUi.ToggleMenuItem).isEnabled());
+        } else if (item.getId() == :vibration) {
+            // Flips in place as "Text only"; the next cue follows it
+            Settings.setVibrationOn((item as WatchUi.ToggleMenuItem).isEnabled());
         } else if (item.getId() == :volume) {
             WatchUi.pushView(AppMenu.buildVolume(), new VolumeMenuDelegate(_conversation, item), WatchUi.SLIDE_LEFT);
         } else if (item.getId() == :pairAgain) {

@@ -136,3 +136,31 @@ function theDrawnSizesAreTheSolar51sThereAndGrowWithTheLine(logger as Test.Logge
     }
     return true;
 }
+
+(:test)
+function theDividersAndTheButtonsGapsGrowWithTheLine(logger as Test.Logger) as Boolean {
+    // On the fēnix 8 Solar 51 mm the gaps it was drawn with: "New conversation" 6 px from its lines, the
+    // pairing button 4 px under its hint
+    var l = new Layout(280, 280, true, 22);
+    Test.assertEqual(l.dividerGap, 6);
+    Test.assertEqual(l.buttonGap, 4);
+    // Elsewhere never tighter than there, and a longer line never gets a smaller gap
+    var all = screens();
+    for (var i = 0; i < all.size(); i++) {
+        var s = all[i];
+        Test.assert(s.dividerGap >= 6);
+        Test.assert(s.buttonGap >= 4);
+        for (var j = 0; j < all.size(); j++) {
+            var t = all[j];
+            if (s.lineHeight > t.lineHeight) {
+                Test.assert(s.dividerGap >= t.dividerGap);
+                Test.assert(s.buttonGap >= t.buttonGap);
+            }
+        }
+    }
+    // On the 466 AMOLED of the fēnix 9 Pro 51 mm (37 px lines) they grow with it
+    var amoled = new Layout(466, 466, true, 37);
+    Test.assertEqual(amoled.dividerGap, 10);
+    Test.assertEqual(amoled.buttonGap, 7);
+    return true;
+}
