@@ -1,0 +1,4 @@
+<strings>
+    <!-- Sent at pairing: Home Assistant names the watch device after it -->
+    <string id="ModelName">Forerunner 970</string>
+</strings>

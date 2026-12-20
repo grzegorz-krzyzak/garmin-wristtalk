@@ -2,6 +2,7 @@
     <iq:application id="d106fb6d536e4d0f895290732d14ce5f" type="watch-app" name="@Strings.AppName" entry="AssistApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="6.0.3">
         <iq:products>
             <iq:product id="fenix8solar51mm"/>
+            <iq:product id="fr970"/>
         </iq:products>
         <iq:permissions>
             <iq:uses-permission id="Communications"/>

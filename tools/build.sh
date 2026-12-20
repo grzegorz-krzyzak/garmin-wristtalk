@@ -90,6 +90,12 @@ prepare_flavor() {
         done
     fi
     [ ! -f "flavors/$flavor/launcher_icon.png" ] || cp "flavors/$flavor/launcher_icon.png" "$dir/resources/drawables/launcher_icon.png"
+    # A watch with its own icon size (resources-<id>/drawables, tools/icons.py): the build's colour for that watch
+    for watch_icon in "flavors/$flavor"/launcher_icon-*.png; do
+        [ -f "$watch_icon" ] || continue
+        watch=$(basename "$watch_icon" .png)
+        cp "$watch_icon" "$dir/resources-${watch#launcher_icon-}/drawables/launcher_icon.png"
+    done
     write_version "$version" "$dir/source-version"
     printf 'project.manifest = manifest.xml\nbase.sourcePath = ../../source;../../source-app;../../source-release;source-version\n' \
         > "$dir/monkey.jungle"
