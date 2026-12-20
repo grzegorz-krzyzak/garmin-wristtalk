@@ -16,9 +16,8 @@ Requires a Home Assistant server reachable over HTTPS with a trusted certificate
 Assistant Cloud) - the watch reaches it through the phone.
 
 For Garmin watches with a microphone and a speaker for apps (Connect IQ API 6.0 or newer). The
-store page lists the watches it installs on. Tested on a fēnix 8 Solar 51 mm with an iPhone, and on a
-Forerunner 970 by a user on their own watch; the other watches in the list have the same hardware and
-screen as the fēnix 8 Solar 51 mm. More models will follow.
+store page lists the watches it installs on. Every watch in the list was tested on a real one - by me or by
+a user - or has the same hardware and screen as one that was. More models will follow.
 
 ## Use
 
