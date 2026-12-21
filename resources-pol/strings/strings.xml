@@ -23,7 +23,6 @@
     <string id="ModeTextOnly">Tylko tekst</string>
     <string id="ExitQuestion">Wyjść?</string>
     <string id="ExitNote">(zamknę za $1$ s)</string>
-    <string id="ModeVoiceText">Głos i tekst</string>
     <string id="ErrMicStart">Nie mogę włączyć mikrofonu.</string>
     <string id="ErrMicStopped">Mikrofon przestał działać.</string>
     <string id="NotHeard">Nic nie usłyszałem</string>

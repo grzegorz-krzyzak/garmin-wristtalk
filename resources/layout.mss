@@ -10,4 +10,5 @@ tune_talk_bottom { px: 0; }
 tune_mark_radius { px: 0; }
 tune_reply_left { px: 0; }
 tune_command_right { px: 0; }
+tune_bubble_text { px: 0; }
 tune_scroll_x { px: 0; }

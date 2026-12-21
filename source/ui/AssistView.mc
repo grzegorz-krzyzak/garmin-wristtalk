@@ -9,7 +9,6 @@ enum NoticeIcon {
     NOTICE_ERROR,
     NOTICE_QUESTION,
     NOTICE_DONE,
-    NOTICE_SPEAKER,
     NOTICE_SPEAKER_OFF,
     NOTICE_CROSS,
     NOTICE_NO_ENTRY
@@ -272,7 +271,7 @@ class AssistView extends WatchUi.View {
                     : kind == POPUP_NOT_HEARD || kind == POPUP_NOT_CONFIRMED ? NOTICE_QUESTION
                     : kind == POPUP_CANCELLING || kind == POPUP_CANCELLED ? NOTICE_CROSS
                     : kind == POPUP_STOPPED ? NOTICE_NO_ENTRY
-                    : kind == POPUP_TEXT_ONLY || kind == POPUP_VOICE_FAILED ? NOTICE_SPEAKER_OFF : NOTICE_SPEAKER,
+                    : NOTICE_SPEAKER_OFF, // POPUP_VOICE_FAILED
                 c.popup, kind == POPUP_NOT_HEARD ? Settings.text(Rez.Strings.NotHeardHint) : "");
             return;
         }
@@ -328,9 +327,9 @@ class AssistView extends WatchUi.View {
     //! ring's size. The speaker has no ring: it is the reply mode's icon, the same as in the status line.
     private function drawMark(dc as Dc, cx as Number, cy as Number, icon as NoticeIcon) as Void {
         var r = _layout.markRadius;
-        if (icon == NOTICE_SPEAKER || icon == NOTICE_SPEAKER_OFF) {
-            // The status line's speaker (scale 1) at the ring's size
-            drawSpeaker(dc, cx, cy, icon == NOTICE_SPEAKER_OFF, r * 0.145, Graphics.COLOR_WHITE);
+        if (icon == NOTICE_SPEAKER_OFF) {
+            // The status line's speaker (scale 1), crossed out, at the ring's size
+            drawSpeaker(dc, cx, cy, true, r * 0.145, Graphics.COLOR_WHITE);
             return;
         }
         var pen = _layout.markPen;

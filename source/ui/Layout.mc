@@ -208,6 +208,7 @@ class Layout {
         markPen = markRadius >= MARK_THICK_FROM ? 3 : 2;
         replyLeft += Rez.Styles.tune_reply_left.px;
         commandRight += Rez.Styles.tune_command_right.px;
+        bubbleText += Rez.Styles.tune_bubble_text.px;
         scrollX += Rez.Styles.tune_scroll_x.px;
         clearTheEdge();
     }

@@ -20,8 +20,6 @@ enum State {
 //! What a popup says - the view picks its icon
 enum PopupKind {
     POPUP_PAIRED,
-    POPUP_VOICE,
-    POPUP_TEXT_ONLY,
     POPUP_NOT_HEARD,
     POPUP_VOICE_FAILED, // the voice did not arrive, or was cut off - the text is there
     POPUP_COMMAND_SENT, // BACK after the command reached Home Assistant: it runs anyway
@@ -498,30 +496,16 @@ class Conversation {
         WatchUi.requestUpdate();
     }
 
-    //! A quick switch without a view to show it (for a long press on the status line, later): with
-    //! a popup
-    function toggleTextOnly() as Void {
-        if (onScrollInput()) {
-            return;
-        }
-        var on = !Settings.textOnly();
-        if (applyTextOnly(on)) {
-            showPopup(on ? POPUP_TEXT_ONLY : POPUP_VOICE,
-                Settings.text(on ? Rez.Strings.ModeTextOnly : Rez.Strings.ModeVoiceText), POPUP_MS);
-        }
-    }
-
-    //! Also the setting in the Connect IQ app; a voice playing stops at once. False without a speaker
-    private function applyTextOnly(on as Boolean) as Boolean {
+    //! Also the setting in the Connect IQ app; a voice playing stops at once. Nothing without a speaker
+    private function applyTextOnly(on as Boolean) as Void {
         if (!Capabilities.hasSpeaker()) {
-            return false;
+            return;
         }
         Settings.setTextOnly(on);
         if (on && (state == STATE_PLAYING || state == STATE_LOADING_VOICE)) {
             stopVoice();
             done();
         }
-        return true;
     }
 
     // --- a command ----------------------------------------------------------------------------
