@@ -13,11 +13,12 @@ integration speak: the app 1.7.x needs the integration 1.7.0 or newer.
 **A personal, non-commercial hobby project by a private individual.** Not affiliated with or endorsed by
 the Open Home Foundation, Home Assistant or Garmin.
 Requires a Home Assistant server reachable over HTTPS with a trusted certificate (for example Home
-Assistant Cloud) - the watch reaches it through the phone.
+Assistant Link) - the watch reaches it through the phone.
 
 For Garmin watches with a microphone and a speaker for apps (Connect IQ API 6.0 or newer). The
 store page lists the watches it installs on. Every watch in the list was tested on a real one - by me or by
-a user - or has the same hardware and screen as one that was. More models will follow.
+a user - or has the same hardware and screen as one that was.
+Not sure about your watch, or it is not on the list? Try [WristTalk Checker](https://apps.garmin.com/apps/6a4e1490-8c7e-463a-93f1-5cbbcb0770bc) - a free one-minute check whether your watch can run WristTalk.
 
 ## Use
 
