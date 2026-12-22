@@ -101,6 +101,15 @@ prepare_flavor() {
         > "$dir/monkey.jungle"
 }
 
+# Preview has only watches the release has not; with none left (all moved to the release) it is not built - the
+# store keeps its last version. Any other build without a watch is refused (prepare_flavor)
+no_watches_in_preview() {
+    if [ "$1" = preview ] && [ -z "$(flavor_products preview || true)" ]; then
+        echo "Preview has no watches - nothing to build (the store keeps its last version)"
+        exit 0
+    fi
+}
+
 # Beta-only diagnostics are marked BETA-DIAG and never go into the release or Preview (the release's code)
 no_beta_diag() {
     if grep -rn "BETA-DIAG" source source-app source-release tests; then
@@ -164,6 +173,7 @@ case "${1:-dev}" in
         "$SDK/bin/monkeydo" bin/wristtalk-test.prg "$DEVICE" -t
         ;;
     release|preview|beta)
+        no_watches_in_preview "$1"
         [ "$1" = beta ] || no_beta_diag "$1"
         prepare_flavor "$1"
         out=bin/wristtalk-$1.iq
@@ -173,6 +183,7 @@ case "${1:-dev}" in
         ;;
     strict)
         flavor="${2:?usage: $0 strict release|preview|beta}"
+        no_watches_in_preview "$flavor"
         prepare_flavor "$flavor"
         # A warning fails it too; each watch's .prg stays in bin/<build>/ for the simulator
         for product in $(flavor_products "$flavor"); do
