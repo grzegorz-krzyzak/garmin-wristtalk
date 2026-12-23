@@ -51,10 +51,20 @@ class AssistDelegate extends WatchUi.BehaviorDelegate {
 
     //! Hold UP: the menu - "Text only", the reply volume and "Pair again" (the Garmin way: hold UP = menu)
     function onMenu() as Boolean {
+        openMenu();
+        return true;
+    }
+
+    //! The watch's action menu bar swiped (Venu 4 and the other watches without hold UP): the same menu
+    function onActionMenu() as Boolean {
+        openMenu();
+        return true;
+    }
+
+    private function openMenu() as Void {
         // Marked before it shows: the hide that follows is the menu's, not the system's
         _conversation.onCovered();
         WatchUi.pushView(AppMenu.build(_conversation), new AppMenuDelegate(_conversation), WatchUi.SLIDE_UP);
-        return true;
     }
 
     // A drag: the conversation follows the finger and glides after it (as the system lists do)

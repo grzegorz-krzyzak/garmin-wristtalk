@@ -966,6 +966,29 @@ function aTapDoesNotStartOnlyTheStartButtonDoes(logger as Test.Logger) as Boolea
     return true;
 }
 
+//! Hold UP and the action menu bar (Venu 4, no hold UP) open the same menu, the same way: opened while
+//! listening, the listening ends quietly
+(:test)
+function bothWaysIntoTheMenuEndTheListeningAlike(logger as Test.Logger) as Boolean {
+    var ways = [:onMenu, :onActionMenu];
+    for (var i = 0; i < ways.size(); i++) {
+        var t = ConversationTests.setUp(true);
+        Application.Properties.setValue("listenOnOpen", false);
+        var c = t[0] as Conversation;
+        var delegate = new AssistDelegate(c, new Scroller());
+        c.startOnce();
+        delegate.onKeyPressed(new WatchUi.KeyEvent(WatchUi.KEY_ENTER, WatchUi.PRESS_TYPE_DOWN));
+        delegate.onSelect();
+        Test.assertEqual(c.state, STATE_LISTENING);
+        Test.assert((delegate.method(ways[i]) as Method() as Boolean).invoke());
+        Test.assertEqual(c.state, STATE_IDLE);
+        Test.assert(c.menuOpen());
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        ConversationTests.tearDown(c);
+    }
+    return true;
+}
+
 (:test)
 function aTapRightAfterUpOrDownIsNotStart(logger as Test.Logger) as Boolean {
     var t = ConversationTests.setUp(true);

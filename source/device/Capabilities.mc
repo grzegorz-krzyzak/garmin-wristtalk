@@ -3,6 +3,7 @@ import Toybox.Attention;
 import Toybox.Audio;
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.WatchUi;
 import Toybox.System;
 
 //! What this watch can do - the only place that checks the model or `has`. The logic and the UI
@@ -47,6 +48,12 @@ module Capabilities {
     //! Watch faces can show WristTalk as a complication (Connect IQ 4.2)
     function canPublishComplication() as Boolean {
         return Toybox has :Complications;
+    }
+
+    //! The watch's action menu (Venu 4, vívoactive 6, Venu X1 ... - API 5.1.1): a bar at the right edge,
+    //! swiped left; these watches never send onMenu (no hold UP), so the app's menu opens from it
+    function hasActionMenu() as Boolean {
+        return WatchUi.View has :setActionMenuIndicator;
     }
 
     function hasNoiseFilter() as Boolean {

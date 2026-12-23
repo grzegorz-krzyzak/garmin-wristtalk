@@ -65,6 +65,10 @@ class AssistView extends WatchUi.View {
     }
 
     function onShow() as Void {
+        // The menu's way in on a watch without hold UP: the watch's action menu bar (AssistDelegate)
+        if (Capabilities.hasActionMenu()) {
+            setActionMenuIndicator({:enabled => true});
+        }
         _c.startOnce();
         _c.onUncovered();
         _c.onForeground();
