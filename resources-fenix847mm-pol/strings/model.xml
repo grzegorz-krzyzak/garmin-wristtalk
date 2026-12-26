@@ -1,0 +1,5 @@
+<strings>
+    <!-- Sent at pairing: Home Assistant names the watch device after it. One profile for the fēnix 8
+         AMOLED 47 and 51 mm (and tactix 8, quatix 8): the app cannot tell them apart -->
+    <string id="ModelName">fēnix 8 47/51 mm</string>
+</strings>
